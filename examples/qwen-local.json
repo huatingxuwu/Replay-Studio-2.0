@@ -1,0 +1,10 @@
+{
+  "profile": "student",
+  "goal": "我会用 JavaScript 写循环和生成器，在已有的日志统计函数前面做分行处理。我倾向于先自己写，再拿具体输入请助手核对。",
+  "seed": 2026,
+  "models": {
+    "user": "llama:qwen3-4b",
+    "assistant": "llama:qwen3-4b",
+    "reviewer": "llama:qwen3-4b"
+  }
+}

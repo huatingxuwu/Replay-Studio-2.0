@@ -4,4 +4,7 @@
 /project-replay-studio-v2.zip
 /project-replay-studio-v3.zip
 /project-replay-studio-v3.1.zip
+/project-replay-studio-v3.2.zip
+*.json.partial
+*.json.partial.tmp
 /showcase-v*/

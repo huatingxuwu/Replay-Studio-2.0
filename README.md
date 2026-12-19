@@ -1,4 +1,4 @@
-# Project Replay Studio 3.1
+# Project Replay Studio 3.2
 
 把完成的项目拆成可逐轮查看的开发练习。每一轮都能对照用户提问、AI 答复、源码变化和测试输出，适合课堂演示、代码讲解和调试练习。
 
@@ -11,7 +11,7 @@
 需要 Node.js 22+ 和 Git。示例无需安装 npm 依赖、配置模型或提供 API 密钥。
 
 ```sh
-git clone https://github.com/huatingxuwu/-skill.git replay-studio
+git clone https://github.com/huatingxuwu/Replay-Studio-2.0.git replay-studio
 cd replay-studio
 npm run demo
 ```
@@ -31,7 +31,21 @@ npm run demo
 
 ## 制作自己的案例
 
-### 3.1 新增的三个入口
+### 3.2 可选的本地模型复核
+
+Windows 上可用 [llama.cpp b13524](https://github.com/ggml-org/llama.cpp/releases/tag/b13524) 的 Vulkan x64 版和 [Qwen3-4B-Instruct-2507](https://modelscope.cn/models/unsloth/Qwen3-4B-Instruct-2507-GGUF)。两项需单独下载。将程序和配套 DLL 解压到 `D:/ReplayStudioRuntime/llama/`，将 `Qwen3-4B-Instruct-2507-Q4_K_M.gguf` 放在上一级目录。可用环境变量 REPLAY_RUNTIME 指定其他根目录，REPLAY_DEVICE 默认为 Vulkan0。
+
+完成上面的示例后运行以下命令。重复运行示例时，请把 demo-output 换成本次生成的目录。
+
+```sh
+npm run local -- session demo-output examples/qwen-local.json demo-output/result.json
+```
+
+命令会在 127.0.0.1 的 18081 端口临时启动推理服务，同一模型分三次独立扮演用户、助手和评审。上下文上限为 16384 个 token。任务结束后服务退出。打开 result.json.html 对照原始证据，尤其留意数字、代码引用和评审理由。模型可能误判，生成的问答仅供模拟练习。
+
+每轮完成后保存到输出文件旁的 .partial 文件。中断后原样重跑即可续接。若修改了配置或输入材料，请换一个输出文件名。进度文件包含项目内容，请留在本地。
+
+### 其他入口
 
 先运行 `npm run demo`，下面用首次生成的 demo-output 目录举例。若终端提示目录名不同，请替换为实际路径。
 
@@ -45,7 +59,7 @@ npm start -- session demo-output examples/profile.json edited.json
 
 **probe** 在临时副本中对每个候选做一次精确的文本替换。它先验证原版，保留同时命中目标文本和断言失败的变体，最后复测原版。可将选中的 write 放到对应轮次，expectFailure 放到复现轮。当前仅支持已审阅的 Node 测试驱动和 UTF-8 文本。候选会改变被执行的代码，务必先审阅源码、替换内容和驱动，临时目录没有权限隔离。
 
-**session** 用本机 Ollama 重写已有回放的模拟问答。先在 [角色配置](examples/profile.json) 中填入三个已安装的模型名，可共用一个模型。每轮分别请求用户、助手和评审。用户看到固定背景、当前原问题、最近六轮对话和自己当轮提交的补丁。助手与评审另看本轮补丁前 24,000 个字符及检查摘要。评审退回或硬性检查失败时重写一次，再失败保留原文。模型连接中断或 JSON 格式错误会停止。每轮调用 3 至 6 次，运行前检查材料是否适合交给所选模型。
+**session** 也可用本机 Ollama 重写已有回放的模拟问答。先在 [角色配置](examples/profile.json) 中填入三个已安装的模型名，可共用一个模型。每轮分别请求用户、助手和评审。用户看到固定背景、当前原问题、最近六轮对话和自己当轮提交的补丁。助手与评审另看本轮补丁和检查摘要。超过 8,000 字符的补丁仅保留首尾各 4,000 字符。评审退回或硬性检查失败时重写一次，再失败保留原文。模型连接中断或 JSON 格式错误会停止。每轮调用 3 至 6 次，运行前检查材料是否适合交给所选模型。
 
 输出 edited.json 和 edited.json.html。打开后者看单轮评审依据、重写和回退情况，或导出两份 Markdown。该模式保留已有快照、顺序及测试结果，不会自动执行模型编写的代码。种子固定候选方向的抽样，不保证模型输出逐字相同。
 
@@ -61,7 +75,7 @@ npm start -- prepare ./source prompt.txt "使用者会写生成器，重点讨�
 
 每次准备提示会从 24 个方向中抽出 8 个候选，涵盖不同意见、局部返工、用户动手和日常交流。命令末尾可追加整数种子，例如 `42`，复用同一组写作方向。实际措辞和轮数仍取决于项目和模型。
 
-检查 prompt.txt，它包含选中的源码全文。将其交给你选择的模型，把纯 JSON 回复保存为 story.json。也可以直接照着 [示例](examples/story.json) 编写。已安装 Ollama 且有本地模型时，可用以下命令代替手工传递。只有 generate 会请求本机 127.0.0.1:11434。
+检查 prompt.txt，它包含选中的源码全文。将其交给你选择的模型，把纯 JSON 回复保存为 story.json。也可以直接照着 [示例](examples/story.json) 编写。已安装 Ollama 且有本地模型时，可用以下命令代替手工传递。此处 generate 会请求本机 127.0.0.1:11434。
 
 ```powershell
 npm start -- generate prompt.txt 模型名 story.json
