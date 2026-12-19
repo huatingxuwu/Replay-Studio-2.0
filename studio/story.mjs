@@ -44,13 +44,24 @@ export function prompt(source,goal='根据成品安排开发路线',seed) {
     JSON.stringify(files)
   ].join('\n\n')
 }
-export async function askModel(text,model) {
-  const response=await fetch('http://127.0.0.1:11434/api/generate',{
-    method:'POST',headers:{'Content-Type':'application/json'},
-    body:JSON.stringify({model,prompt:text,stream:false,format:'json'})
+export async function askModel(text,model,fields) {
+  const llama=model.startsWith('llama:')
+  const schema=fields&&{type:'object',properties:Object.fromEntries(Object.entries(fields).map(([k,type])=>[k,{type}])),required:Object.keys(fields),additionalProperties:false}
+  const url=llama?'http://127.0.0.1:18081/v1/chat/completions':'http://127.0.0.1:11434/api/generate'
+  const body=llama?{
+    model:model.slice(6),messages:[{role:'user',content:text}],
+    response_format:schema?{type:'json_schema',json_schema:{name:'reply',strict:true,schema}}:{type:'json_object'},
+    temperature:0.3,stream:false,...(schema?{max_tokens:640}:{})
+  }:{model,prompt:text,stream:false,format:schema||'json'}
+  const headers={'Content-Type':'application/json'}
+  if(llama && process.env.REPLAY_LOCAL_KEY)headers.Authorization='Bearer '+process.env.REPLAY_LOCAL_KEY
+  const response=await fetch(url,{
+    method:'POST',headers,
+    body:JSON.stringify(body),signal:AbortSignal.timeout(180000),redirect:'error'
   })
   if(!response.ok) throw Error(await response.text())
-  return JSON.parse((await response.json()).response)
+  const data=await response.json()
+  return JSON.parse(llama?data.choices[0].message.content:data.response)
 }
 export async function generate(file,model,dest) {
   assert(model && dest,'generate 提示文件 模型名 输出路径')

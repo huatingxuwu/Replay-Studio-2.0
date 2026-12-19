@@ -1,7 +1,8 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {aggregate,signal,suggestion} from '../studio/behavior.mjs'
-import {rewrite,inspect} from '../studio/session.mjs'
+import {rewrite,inspect,session,checkRewrite} from '../studio/session.mjs'
+import {askModel} from '../studio/story.mjs'
 import {chooser} from '../project-replay/scripts/voices.mjs'
 import {probe} from '../studio/probe.mjs'
 import fs from 'node:fs'
@@ -93,14 +94,84 @@ test('session 命令写独立提案和审阅页，保留原始资料',t=>{
   const original=fs.readFileSync(dir+'/review.html')
   fs.writeFileSync(dir+'/01-dialogue.md','手动校订')
   fs.writeFileSync(temp+'/profile.json',JSON.stringify(config))
-  const adapter='globalThis.fetch=async(url,opts)=>{const {model}=JSON.parse(opts.body);return Response.json({response:JSON.stringify({U:{question:"新提问"},A:{answer:"新回答",summary:"摘要"},R:{accept:true,reason:"核对完成"}}[model])})}'
+  const adapter=String.raw`globalThis.fetch=async(url,opts)=>{
+    const {model,prompt}=JSON.parse(opts.body)
+    const {reference}=JSON.parse(prompt.split("\n").at(-1))
+    return Response.json({response:JSON.stringify({U:{question:"新提问"},A:{answer:"新回答 "+reference,summary:"摘要"},R:{accept:true,reason:"核对完成"}}[model])})
+  }`
   const dest=path.join(temp,'proposal.json')
   run('--import','data:text/javascript,'+encodeURIComponent(adapter),'studio/main.mjs','session',dir,temp+'/profile.json',dest)
   const {edits}=JSON.parse(fs.readFileSync(dest,'utf8'))
   assert.equal(edits.length,7)
-  assert.equal(edits[0].answer,'新回答')
+  assert.match(edits[0].answer,/^新回答 .*for \(const line/)
   assert.equal(edits[1].review.fallback,true)
   assert.match(fs.readFileSync(dest+'.html','utf8'),/新提问/)
   assert.deepEqual(fs.readFileSync(dir+'/review.html'),original)
   assert.equal(fs.readFileSync(dir+'/01-dialogue.md','utf8'),'手动校订')
+})
+
+test('本机适配器按角色传入字段约束，不能把访问令牌发送给 Ollama',async t=>{
+  const previous=process.env.REPLAY_LOCAL_KEY
+  process.env.REPLAY_LOCAL_KEY='local-test'
+  t.after(()=>{if(previous===undefined)delete process.env.REPLAY_LOCAL_KEY;else process.env.REPLAY_LOCAL_KEY=previous})
+  t.mock.method(globalThis,'fetch',async(url,request)=>{
+    const payload=JSON.parse(request.body)
+    if(url.includes('18081')){
+      assert.equal(request.headers.Authorization,'Bearer local-test')
+      assert.deepEqual(payload.response_format.json_schema.schema.required,['reason','accept'])
+      assert.equal(payload.model,'qwen3-4b')
+      return Response.json({choices:[{message:{content:'{"accept":true,"reason":"核对通过"}'}}]})
+    }
+    assert(!request.headers.Authorization)
+    return Response.json({response:'{}'})
+  })
+  assert((await askModel('test','llama:qwen3-4b',{reason:'string',accept:'boolean'})).accept)
+  await askModel('test','ollama')
+})
+
+test('中断后从已接受的轮次继续，拒绝把旧进度用于不同配置',async t=>{
+  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'resume-'))
+  t.after(()=>fs.rmSync(dir,{recursive:true,force:true}))
+  const cfg=dir+'/config.json',dest=dir+'/proposal.json'
+  fs.writeFileSync(cfg,JSON.stringify(config))
+  for(const key of ['R01','R02']){
+    const base=dir+'/rounds/'+key
+    fs.mkdirSync(base,{recursive:true})
+    fs.writeFileSync(base+'/record.json',JSON.stringify({...row,key,question:'请看第'+Number(key.slice(1))+'段'}))
+    fs.writeFileSync(base+'/changes.patch','')
+  }
+  let count=0
+  t.mock.method(globalThis,'fetch',async(_,opts)=>{
+    count++
+    if(count===4)throw Error('连接中断')
+    const {model,prompt}=JSON.parse(opts.body)
+    if(count===5)assert.match(prompt,/提问1/)
+    return Response.json({response:JSON.stringify({U:{question:count===1?'提问1':'提问2'},A:{answer:'答复',summary:'结论'},R:{accept:true,reason:'与证据相符'}}[model])})
+  })
+  await assert.rejects(session(dir,cfg,dest),/连接中断/)
+  assert(fs.existsSync(dest+'.partial'))
+  fs.writeFileSync(cfg,JSON.stringify({...config,seed:1}))
+  await assert.rejects(session(dir,cfg,dest),/配置已改变/)
+  fs.writeFileSync(cfg,JSON.stringify(config))
+  const result=await session(dir,cfg,dest)
+  assert.equal(count,7)
+  assert.deepEqual(result.map(x=>x.question),['提问1','提问2'])
+  assert(!fs.existsSync(dest+'.partial'))
+})
+
+test('评审只照抄占位词或用户改写漏掉行内代码时不放行',async()=>{
+  for(const reason of ['依据','检查过了']){
+    const model=async(_,id)=>({U:{question:'新问题'},A:{answer:'答复',summary:'说明'},R:{accept:true,reason}}[id])
+    const question=reason==='依据'?'原问题':'应该用 '+String.fromCharCode(96)+'pop()'+String.fromCharCode(96)+' 吗？'
+    const result=await rewrite([{...row,question}],config,model)
+    assert.equal(result.rows[0].review.fallback,true)
+  }
+})
+
+test('拒绝未见过的代码和丢失的输入值，允许引用用户补丁',()=>{
+  const original={question:'为什么读到 00 00？',answer:'检查偏移'}
+  const candidate={...original,question:'为什么读到 00 00？ \x60self.ui.widget.show()\x60'}
+  assert.match(checkRewrite(original,candidate,{history:[]})[0],/未见过/)
+  assert.deepEqual(checkRewrite(original,candidate,{history:[],submission:'+ self.ui.widget.show()'}),[])
+  assert.match(checkRewrite(original,{...original,question:'为什么？'},{history:[]})[0],/数值/)
 })
