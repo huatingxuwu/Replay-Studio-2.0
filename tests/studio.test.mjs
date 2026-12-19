@@ -1,0 +1,67 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import fs from 'node:fs'
+import path from 'node:path'
+import os from 'node:os'
+import {spawnSync} from 'node:child_process'
+import {prompt,validate,generate} from '../studio/story.mjs'
+
+function temp(t){
+  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'studio-'))
+  t.after(()=>fs.rmSync(dir,{recursive:true,force:true}))
+  return dir
+}
+function cli(...args){
+  return spawnSync(process.execPath,['studio/main.mjs',...args],{encoding:'utf8'})
+}
+test('原始提示含写作规范、目标与源码',()=>{
+  const text=prompt('examples/source','检查跨块换行')
+  for(const fragment of ['检查跨块换行','具体情境','function* lines'])assert(text.includes(fragment))
+})
+test('拒绝越界路径和在模型输出中指定命令',t=>{
+  for(const p of ['../escape','C:/x','a/../b','a\\b','/abs','.git/config','foo/.env','a/NUL.txt'])
+    assert.throws(()=>validate(p))
+  const dir=temp(t)
+  const story=JSON.parse(fs.readFileSync('examples/story.json','utf8'))
+  story.rounds[0].test=['node']
+  fs.writeFileSync(dir+'/invalid.json',JSON.stringify(story))
+  const r=cli('build','examples/source',dir+'/invalid.json',dir+'/replay')
+  assert.match(r.stderr,/剧本不能指定执行命令/)
+  assert(!fs.existsSync(dir+'/replay'))
+})
+test('本机模型适配器能读取模拟响应并保留原文件',async t=>{
+  const dir=temp(t)
+  const file=dir+'/story.json'
+  t.mock.method(globalThis,'fetch',async(url,request)=>{
+    assert.equal(url,'http://127.0.0.1:11434/api/generate')
+    assert.equal(JSON.parse(request.body).model,'test')
+    return Response.json({response:'{"rounds":[]}'})
+  })
+  await generate('examples/story.json','test',file)
+  await assert.rejects(generate('examples/story.json','test',file),{code:'EEXIST'})
+})
+test('七轮示例保留失败、修复与只读版本',t=>{
+  const out=temp(t)+'/日志'
+  const r=cli('build','examples/source','examples/story.json',out,'examples/check.cjs')
+  assert.equal(r.status,0,r.stderr)
+  assert.match(r.stdout,/文件差异 无/)
+  const get=n=>JSON.parse(fs.readFileSync(out+'/rounds/R0'+n+'/record.json','utf8'))
+  assert.equal(get(2).author,'用户')
+  assert.deepEqual(get(3).files,[])
+  assert.match(get(5).result.output,/AssertionError/)
+  assert.equal(get(6).result.code,0)
+  assert.equal(get(7).result.code,0)
+  assert.equal(cli('review',out).status,0)
+  assert.match(fs.readFileSync(out+'/review.html','utf8'),/ERROR/)
+})
+test('没有测试驱动时只写源码并安全嵌入对话',t=>{
+  const dir=temp(t)
+  const story=JSON.parse(fs.readFileSync('examples/story.json','utf8'))
+  story.rounds=story.rounds.slice(0,2)
+  story.rounds[1].question='</script><script>alert(1)</script>'
+  fs.writeFileSync(dir+'/text.json',JSON.stringify(story))
+  const r=cli('build','examples/source',dir+'/text.json',dir+'/out')
+  assert.equal(r.status,0,r.stderr)
+  assert.match(r.stdout,/未通过或未运行/)
+  assert(!fs.readFileSync(dir+'/out/review.html','utf8').includes(story.rounds[1].question))
+})

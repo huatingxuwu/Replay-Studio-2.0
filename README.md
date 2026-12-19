@@ -1,11 +1,58 @@
-# Project Replay
+# Replay Studio 2.0
 
-把 project-replay 目录复制到 ~/.codex/skills/，开启新会话。需要 Node.js 22+ 和 Git。本机验证环境为 Windows、Node.js 24。示例请求如下。
+从成品设计模拟开发对话，实际构建中间版本，离线校订用户发言与答复。Node.js 22+ 和 Git 即可，无需安装 npm 依赖。建议先在项目根目录运行下面的示例。
 
-> 用 $project-replay 为当前项目制作教学回放。先给计划，安排一个可复现的边界问题，按本科生水平讲解。保留每轮代码和测试结果。
+```powershell
+npm run demo
+```
 
-[执行说明](project-replay/SKILL.md) · [需求文档](需求文档-v0.3.md)
+双击终端最后一行给出的 review.html。切到「只读用户发言」，看用户怎样从分块读文件、自己尝试 yield*，走到排查两个看起来一样的 ERROR。点 R05 展开失败现场，R06 用同一个驱动重新检查。此例是人工编写的七轮教学剧本，六组输入实际运行。每次运行生成新目录。
 
-回放包含模拟问答、真实生成的源码差异和本次演练的测试输出。工具会运行指定的测试程序，需要先审阅代码。只分享经过检查的内容。
+## 制作自己的案例
 
-开发时运行 `node --test tests/replay.test.mjs`。发布时运行 `git archive -o project-replay.zip HEAD project-replay`。
+### 1. 准备
+
+将允许分享的源码复制到单独的 source 目录。仅选必要的 UTF-8 文本，排除密钥、个人数据、依赖、版本库和链接。工具不自动判断哪些源码可分享。独立批量模式限制总量 120 KB，实际还需适配模型上下文和输出长度。
+
+```powershell
+npm start -- prepare ./source prompt.txt "使用者会写生成器，重点讨论分块边界，安排 6 到 8 轮"
+```
+
+检查 prompt.txt，它包含选中的源码全文。将其交给你选择的模型，把纯 JSON 回复保存为 story.json。也可以直接照着 [示例](examples/story.json) 编写。已安装 Ollama 且有本地模型时，可用以下命令代替手工传递。只有 generate 会请求本机 127.0.0.1:11434。
+
+```powershell
+npm start -- generate prompt.txt 模型名 story.json
+```
+
+### 2. 构建
+
+检查剧本后运行以下命令。目标目录必须尚不存在。
+
+```powershell
+npm start -- build ./source story.json ./lesson
+```
+
+每轮 write 填变更文件的相对路径和完整新内容，删除填 null。author 描述情境中的代码贡献，选用户、AI、共同或无。只讨论时 write 用 {} 且 author 填无。首轮类型固定为计划。文字推演不要填 issue 和 phase。默认不执行演练代码。生成成功仅表示归档完成，另看终端的文件差异和测试结论。
+
+需要实测时，审阅所有中间版本并自行指定可信的 Node 测试驱动，例如下面的示例。驱动在每轮源码临时副本中运行，工作目录通过 process.cwd() 获取。它拥有本机进程权限，临时目录不提供安全隔离。每次限时 60 秒，输出应简短且不包含敏感信息。
+
+```powershell
+npm start -- build examples/source examples/story.json ./tested examples/check.cjs
+```
+
+同一 issue 按“引入、复现、修复”推进。驱动在复现轮、修复轮和末轮运行。复现期待非零退出码，修复期待 0。要核对失败是否来自预定断言。绝对路径、测试输出和补丁会出现在材料中，分享前请检查。失败时保留已构建轮，修改剧本后换新目录重建。
+
+### 3. 审阅和交付
+
+- review.html 内嵌问答、差异和测试输出，可独立打开。检索覆盖提问、答复、讲解点、文件名和问题编号。重复和空泛措辞提示仅供参考。
+- 校订后先点「应用校订」，然后另存审阅页或重新导出 Markdown。编辑只影响当前页面和新下载的文件，原始剧本、历史快照和执行证据保持不变。需要重建时把文字同步回 story.json。
+- 01-dialogue.md、02-rounds.md 与 rounds/ 保持相对位置，源码和补丁链接才能打开。每轮 src 是完整快照，磁盘使用量随轮数增长。
+- 对已归档的回放，可运行 `npm start -- review ./lesson` 从原记录重新生成审阅页。不要覆盖单独校订过的页面。
+
+### 逐轮模式与开发
+
+较大工程用 [Skill](project-replay/SKILL.md) 或在独立空目录逐轮运行 project-replay/scripts/replay.mjs。支持 init、save、status、fork、verify。将 project-replay 子目录复制到 ~/.codex/skills/ 后可在新会话调用 $project-replay。审阅界面在完整项目中。
+
+[需求](需求文档-v2.md) · [对话写作规范](project-replay/dialogue.md) · [测试驱动](examples/check.cjs)
+
+运行 `npm test` 检查回放、写作上下文、模型接口模拟响应、路径校验与输出。
