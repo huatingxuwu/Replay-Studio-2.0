@@ -48,6 +48,7 @@ test('七轮示例保留失败、修复与只读版本',t=>{
   assert.match(r.stdout,/文件差异 无/)
   const get=n=>JSON.parse(fs.readFileSync(out+'/rounds/R0'+n+'/record.json','utf8'))
   assert.equal(get(2).author,'用户')
+  assert.equal(get(2).result,null)
   assert.deepEqual(get(3).files,[])
   assert.match(get(5).result.output,/AssertionError/)
   assert(get(5).result.output.includes(JSON.stringify({actual:['ERROR','ERROR\r']}).slice(1,-1)))
@@ -56,6 +57,17 @@ test('七轮示例保留失败、修复与只读版本',t=>{
   assert.equal(get(7).result.code,0)
   assert.equal(cli('review',out).status,0)
   assert.match(fs.readFileSync(out+'/review.html','utf8'),/ERROR/)
+})
+test('逐次检查只在有改动、复现或验收时运行指定驱动',t=>{
+  const dir=temp(t)
+  const args=['build','examples/source','examples/story.json',dir+'/out']
+  assert.match(cli(...args,'--check-changes').stderr,/可信测试驱动/)
+  const run=cli(...args,'examples/check.cjs','--check-changes')
+  assert.equal(run.status,0,run.stderr)
+  const results=Array.from({length:7},(_,i)=>JSON.parse(fs.readFileSync(
+    dir+'/out/rounds/R0'+(i+1)+'/record.json','utf8')).result)
+  assert.deepEqual(results.map(Boolean),[false,true,false,true,true,true,true])
+  assert.equal(results[5].code,0)
 })
 test('没有测试驱动时只写源码并安全嵌入对话',t=>{
   const dir=temp(t)

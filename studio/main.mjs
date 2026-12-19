@@ -18,7 +18,10 @@ function engine(cwd,...argv) {
   assert.equal(p.status,0,p.stderr||p.stdout||String(p.error))
   return p.stdout
 }
-function build(source,script,out,check) {
+function build(source,script,out,check,...options) {
+  const checkChanges=options.includes('--check-changes')
+  assert(!options.length || (checkChanges && options.length===1),'未知 build 参数')
+  assert(check!=='--check-changes','--check-changes 前需提供可信测试驱动')
   const {title,rounds}=json(script)
   assert(typeof title==='string' && title.trim() && Array.isArray(rounds) && rounds.length>=2)
   const names=new Set()
@@ -53,7 +56,9 @@ function build(source,script,out,check) {
       }
     }
     const {type,question,summary,answer,note,author,issue='',phase='',expectFailure,onPass}=r
-    const test=check && (phase==='复现'||phase==='修复'||i===rounds.length-1) ? [process.execPath,path.resolve(check)] : []
+    const changed=Object.keys(r.write).length>0
+    const shouldTest=phase==='复现'||phase==='修复'||i===rounds.length-1||(checkChanges&&changed)
+    const test=check && shouldTest ? [process.execPath,path.resolve(check)] : []
     fs.writeFileSync(path.join(out,'next.json'),JSON.stringify({type,question,process:r.process,summary,answer,note,author,issue,phase,test,expectFailure,onPass}))
     engine(out,'save')
     const key='R'+String(++saved).padStart(2,'0')
@@ -99,4 +104,4 @@ else if(action==='audit'){
 }
 else if(action==='build') build(...args)
 else if(action==='review') review(...args)
-else console.log('npm run demo\nnpm start -- prepare 源码目录 prompt.txt "学习目标" [整数种子]\nnpm start -- generate prompt.txt 本地模型名 story.json\nnpm start -- build 源码目录 story.json 新目录 [可信测试驱动.cjs]\nnpm start -- turn 回放目录 user|assistant 输入文本 输出文件 [本地模型名]\nnpm start -- review 已有回放目录\nnpm start -- audit 回放目录\nnpm start -- session 回放目录 角色配置.json 输出.json\nnpm start -- probe 源码目录 驱动.cjs 候选.json 结果.json\nnpm start -- stats DevGPT快照.json')
+else console.log('npm run demo\nnpm start -- prepare 源码目录 prompt.txt "学习目标" [整数种子]\nnpm start -- generate prompt.txt 本地模型名 story.json\nnpm start -- build 源码目录 story.json 新目录 [可信测试驱动.cjs [--check-changes]]\nnpm start -- turn 回放目录 user|assistant 输入文本 输出文件 [本地模型名]\nnpm start -- review 已有回放目录\nnpm start -- audit 回放目录\nnpm start -- session 回放目录 角色配置.json 输出.json\nnpm start -- probe 源码目录 驱动.cjs 候选.json 结果.json\nnpm start -- stats DevGPT快照.json')
