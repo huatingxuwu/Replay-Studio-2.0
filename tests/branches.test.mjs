@@ -41,6 +41,27 @@ function put(file,data){
 function invoke(cwd,...args){
   return spawnSync(process.execPath,args,{cwd,encoding:'utf8'})
 }
+test('跳过末尾修复时对实际末轮验收',t=>{
+  const root=workspace(t),out=root+'/out'
+  const story=JSON.parse(fs.readFileSync('examples/story.json','utf8'))
+  story.rounds[3].write=story.rounds[5].write
+  story.rounds.push(story.rounds.splice(5,1)[0])
+  put(root+'/story.json',story)
+  const p=invoke('.','studio/main.mjs','build','examples/source',root+'/story.json',out,'examples/check.cjs')
+  assert.equal(p.status,0,p.stderr)
+  assert.equal(invoke(out,cli,'verify').status,0)
+})
+
+test('末版不匹配时保留审阅页并返回失败',t=>{
+  const root=workspace(t),out=root+'/out'
+  const story=JSON.parse(fs.readFileSync('examples/story.json','utf8'))
+  Object.assign(story.rounds.at(-1),{author:'AI',write:{'extra.txt':'unexpected'}})
+  put(root+'/story.json',story)
+  const p=invoke('.','studio/main.mjs','build','examples/source',root+'/story.json',out,'examples/check.cjs')
+  assert.equal(p.status,1)
+  assert.match(fs.readFileSync(out+'/review.html','utf8'),/extra.txt/)
+})
+
 test('正确实现自动改走通过分支，不出现错误叙述或修复补丁',t=>{
   const root=workspace(t),out=path.join(root,'out')
   const story=JSON.parse(fs.readFileSync('examples/story.json','utf8'))

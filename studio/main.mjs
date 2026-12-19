@@ -16,6 +16,10 @@ const json=file=>JSON.parse(read(file))
 
 function engine(cwd,...argv) {
   const p=spawnSync(process.execPath,[cli,...argv],{cwd,encoding:'utf8'})
+  if(argv[0]==='verify' && p.status===1 && p.stdout.includes('版本核对 ')){
+    process.exitCode=1
+    return '验收未通过\n\n'+p.stdout
+  }
   assert.equal(p.status,0,p.stderr||p.stdout||String(p.error))
   return p.stdout
 }
@@ -58,7 +62,8 @@ function build([source,script,out,check,...options],previewFile) {
     }
     const {type,question,summary,answer,note,author,issue='',phase='',expectFailure,onPass}=r
     const changed=Object.keys(r.write).length>0
-    const shouldTest=phase==='复现'||phase==='修复'||i===rounds.length-1||(checkChanges&&changed)
+    const last=!rounds.slice(i+1).some(next=>!skipped.has(next.issue))
+    const shouldTest=phase==='复现'||phase==='修复'||last||(checkChanges&&changed)
     const test=check && shouldTest ? [process.execPath,path.resolve(check)] : []
     fs.writeFileSync(path.join(out,'next.json'),JSON.stringify({type,question,process:r.process,summary,answer,note,author,issue,phase,test,expectFailure,onPass}))
     engine(out,'save')
@@ -68,7 +73,8 @@ function build([source,script,out,check,...options],previewFile) {
     fs.appendFileSync(plan,key+' · '+actual.type+' · '+actual.note+'\n\n')
     console.log(key,actual.type,actual.phase,actual.result?.detail??'')
   }
-  review(out,records(out),previewFile || 'review.html',Boolean(previewFile))
+  const audit=engine(out,'verify',...(check?[]:['--source-only']))
+  review(out,records(out),previewFile || 'review.html',Boolean(previewFile),audit)
 }
 
 function preview(source,script,dest,check,...options) {
@@ -81,8 +87,7 @@ function preview(source,script,dest,check,...options) {
   }
 }
 
-function review(out,rows=records(out),dest='review.html',portable=false) {
-  const audit=engine(out,'status','--read-only')
+function review(out,rows=records(out),dest='review.html',portable=false,audit=engine(out,'status','--read-only')) {
   assert(rows.length,'暂无已保存轮次')
   const data={title:read(path.join(out,'plan.md')).split('\n')[0].replace(/^#\s*/,''),rows,audit,portable}
   const html=read(new URL('review.html',import.meta.url)).replace('/*DATA*/',()=>JSON.stringify(data).replaceAll('<','\\u003c'))
@@ -115,5 +120,6 @@ else if(action==='audit'){
 }
 else if(action==='build') build(args)
 else if(action==='preview') preview(...args)
-else if(action==='review') review(...args)
+else if(action==='review') review(args[0])
+else if(action==='verify') console.log(engine(args[0],'verify'))
 else console.log('npm run demo\nnpm start -- prepare 源码目录 prompt.txt "学习目标" [整数种子]\nnpm start -- generate prompt.txt 本地模型名 story.json\nnpm start -- preview 源码目录 story.json 新文件.html [可信测试驱动.cjs [--check-changes]]\nnpm start -- build 源码目录 story.json 新目录 [可信测试驱动.cjs [--check-changes]]\nnpm start -- turn 回放目录 user|assistant 输入文本 输出文件 [本地模型名]\nnpm start -- review 已有回放目录\nnpm start -- audit 回放目录\nnpm start -- session 回放目录 角色配置.json 输出.json\nnpm start -- probe 源码目录 驱动.cjs 候选.json 结果.json\nnpm start -- stats DevGPT快照.json')

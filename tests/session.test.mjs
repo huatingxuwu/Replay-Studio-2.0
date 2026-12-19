@@ -168,6 +168,17 @@ test('评审只照抄占位词或用户改写漏掉行内代码时不放行',asy
   }
 })
 
+test('问答分别核对完整数值、次数、符号和单位',()=>{
+  for(const key of ['question','answer']){
+    const original={question:'读 2 KB',answer:'取 2 KB'}
+    for(const value of ['20 KB','-2 KB','2.5 KB','2 MB','2 KB 和 2 KB']){
+      const candidate={...original,[key]:original[key].replace('2 KB',value)}
+      assert.match(checkRewrite(original,candidate,{history:[]}).join(),/数值/)
+    }
+    assert.deepEqual(checkRewrite(original,{...original,[key]:'看看 2KB'},{history:[]}),[])
+  }
+})
+
 test('拒绝未见过的代码和丢失的输入值，允许引用用户补丁',()=>{
   const original={question:'为什么读到 00 00？',answer:'检查偏移'}
   const candidate={...original,question:'为什么读到 00 00？ \x60self.ui.widget.show()\x60'}

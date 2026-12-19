@@ -51,6 +51,18 @@ test('从计划到复现、修复、验收及分支重做', t=>{
   save('修复','重做','已改','修复')
   run(0,'verify')
   assert.equal(get('../演练/rounds/R03/src/remove.cjs'),bad)
+  put('01-dialogue.md','人工校订')
+  run(0,'verify')
+  assert.equal(get('01-dialogue.md'),'人工校订')
+  put('work/pending.txt','未归档')
+  assert.match(run(1,'verify'),/pending.txt/)
+  fs.unlinkSync(cwd+'/work/pending.txt')
+  const patch=get('rounds/R02/changes.patch')
+  put('rounds/R02/changes.patch','')
+  assert.match(run(1,'verify'),/R02.*补丁/)
+  put('rounds/R02/changes.patch',patch)
+  put('rounds/R02/src/remove.cjs',good)
+  assert.match(run(1,'verify'),/R02/)
 })
 
 

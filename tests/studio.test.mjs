@@ -73,6 +73,7 @@ test('没有测试驱动时只写源码并安全嵌入对话',t=>{
   const dir=temp(t)
   const story=JSON.parse(fs.readFileSync('examples/story.json','utf8'))
   story.rounds=story.rounds.slice(0,2)
+  story.rounds[1].write={'lines.cjs':fs.readFileSync('examples/source/lines.cjs','utf8')}
   story.rounds[1].question='</script><script>alert(1)</script>'
   fs.writeFileSync(dir+'/text.json',JSON.stringify(story))
   const r=cli('build','examples/source',dir+'/text.json',dir+'/out')

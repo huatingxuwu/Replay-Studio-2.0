@@ -69,6 +69,36 @@ function runTest(argv) {
     return {code:r.status,output:r.stdout+r.stderr,stdoutLength:r.stdout.length,observation}
   } finally { fs.rmSync(temp,{recursive:true,force:true}) }
 }
+function patchFor(prev,cwd) {
+  const diff=spawnSync('git',['-c','core.autocrlf=false','-c','core.quotePath=false','diff','--no-index','--binary','--no-ext-diff','--',prev,'work'],{cwd,maxBuffer:32*1024*1024})
+  assert([0,1].includes(diff.status),String(diff.error||diff.stderr))
+  return diff.stdout
+}
+
+function verifyHistory(history) {
+  const issues=[]
+  // 用原来的相对路径重新生成补丁，不触碰实际工作区。
+  const temp=fs.mkdtempSync(path.join(os.tmpdir(),'replay-verify-'))
+  try {
+    fs.mkdirSync(path.join(temp,'empty'))
+    for(const [i,r] of history.entries()){
+      const key=id(i+1),prev=version(i),src=version(i+1)
+      const actual=changes(prev,src)
+      if(JSON.stringify(actual)!==JSON.stringify(r.files))issues.push(key+' 文件清单不符')
+      copy(src,path.join(temp,'work'))
+      if(!patchFor(prev,temp).equals(fs.readFileSync('rounds/'+key+'/changes.patch')))issues.push(key+' 补丁不符')
+      fs.rmSync(path.join(temp,prev),{recursive:true})
+      fs.mkdirSync(path.dirname(path.join(temp,src)),{recursive:true})
+      fs.renameSync(path.join(temp,'work'),path.join(temp,src))
+    }
+    const pending=changes(version(history.length),'work')
+    if(pending.length)issues.push('未归档 '+pending.join(', '))
+  } finally {
+    fs.rmSync(temp,{recursive:true,force:true,maxRetries:3})
+  }
+  return issues
+}
+
 function save(history) {
   const n = history.length+1, prev = version(n-1), dir = 'rounds/'+id(n)
   const r = read('next.json')
@@ -100,14 +130,13 @@ function save(history) {
       assert.equal(r.identity.id,previous.identity.id,'测试依据变化，请从首次复现前分支重跑')
     }
   }
-  const diff = spawnSync('git',['-c','core.autocrlf=false','-c','core.quotePath=false','diff','--no-index','--binary','--no-ext-diff','--',prev,'work'],{maxBuffer:32*1024*1024})
-  assert([0,1].includes(diff.status),String(diff.error||diff.stderr))
+  const patch=patchFor(prev)
   r.result = runTest(r.test)
   if(r.result)evaluate(r,past.at(-1))
   const stage = fs.mkdtempSync('pending-')
   copy('work',stage+'/src')
   write(stage+'/record.json',r)
-  fs.writeFileSync(stage+'/changes.patch',diff.stdout)
+  fs.writeFileSync(stage+'/changes.patch',patch)
   for(let attempt=0;;attempt++) {
     try { fs.renameSync(stage,dir); break }
     catch(error) {
@@ -139,19 +168,22 @@ function render(history) {
   })
   const delta = changes('baseline',version(history.length))
   const open = [...issues].filter(([,v])=>!['修复','未复现'].includes(v))
+  const problems=cmd==='verify'?verifyHistory(history):[]
   const audit = [
     '轮数 '+history.length,
     '相对基准的文件差异 '+(delta.length?delta.join(', '):'无'),
     '问题结果 '+([...issues].map(([key,phase])=>key+' '+phase).join('，')||'无'),
     '未关闭问题 '+(open.length?open.map(x=>x.join(' ')).join(', '):'无'),
-    '末轮测试 '+(history.at(-1)?.result?.code===0?'退出码 0':'未通过或未运行')
+    '末轮测试 '+(history.at(-1)?.result?.code===0?'退出码 0':'未通过或未运行'),
+    ...(cmd==='verify'?['版本核对 '+(problems.join('，')||'通过')]:[])
   ].join('\n\n')
-  if(cmd!=='status'||arg!=='--read-only'){
+  if(cmd==='save'||cmd==='fork'){
     fs.writeFileSync('01-dialogue.md',chat)
     fs.writeFileSync('02-rounds.md',table+'\n## 当前核对结果\n\n'+audit+'\n')
   }
   console.log(audit)
-  if(cmd==='verify' && (delta.length||open.length||history.at(-1)?.result?.code!==0)) process.exitCode=1
+  const final=history.at(-1)?.result
+  if(cmd==='verify' && (delta.length||open.length||problems.length||(final?final.code!==0:arg!=='--source-only')))process.exitCode=1
 }
 if(cmd==='init') init()
 else {
