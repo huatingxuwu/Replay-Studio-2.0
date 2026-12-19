@@ -68,8 +68,8 @@ function review(out) {
 }
 
 const [action,...args]=process.argv.slice(2)
-if(action==='prepare') fs.writeFileSync(args[1],prompt(args[0],args[2]),{flag:'wx'})
+if(action==='prepare') fs.writeFileSync(args[1],prompt(args[0],args[2],args[3]),{flag:'wx'})
 else if(action==='generate') await generate(...args)
 else if(action==='build') build(...args)
 else if(action==='review') review(...args)
-else console.log('npm run demo\nnpm start -- prepare 源码目录 prompt.txt "学习目标"\nnpm start -- generate prompt.txt 本地模型名 story.json\nnpm start -- build 源码目录 story.json 新目录 [可信测试驱动.cjs]\nnpm start -- review 已有回放目录')
+else console.log('npm run demo\nnpm start -- prepare 源码目录 prompt.txt "学习目标" [整数种子]\nnpm start -- generate prompt.txt 本地模型名 story.json\nnpm start -- build 源码目录 story.json 新目录 [可信测试驱动.cjs]\nnpm start -- review 已有回放目录')

@@ -4,6 +4,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import os from 'node:os'
 import {spawnSync} from 'node:child_process'
+import {writingPlan,chooser} from '../project-replay/scripts/voices.mjs'
 import {prompt,validate,generate} from '../studio/story.mjs'
 
 function temp(t){
@@ -66,4 +67,18 @@ test('没有测试驱动时只写源码并安全嵌入对话',t=>{
   assert.equal(r.status,0,r.stderr)
   assert.match(r.stdout,/未通过或未运行/)
   assert(!fs.readFileSync(dir+'/out/review.html','utf8').includes(story.rounds[1].question))
+})
+
+test('固定种子可重放，切换种子只改变候选方向',()=>{
+  assert.equal(prompt('examples/source','日志',42),prompt('examples/source','日志','42'))
+  assert.notEqual(writingPlan(42),writingPlan(2026))
+  for(const seed of [0,42,2026,4294967295]){
+    const plan=writingPlan(seed)
+    for(const name of ['不同意见','返工','动手','日常交流']){
+      const options=plan.split('\n').find(line=>line.startsWith(name+'：')).split('：')[1].split('、')
+      assert.equal(new Set(options).size,2)
+    }
+  }
+  assert.throws(()=>chooser(-1))
+  assert.throws(()=>chooser(1).pick([]))
 })
