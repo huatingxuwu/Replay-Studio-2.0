@@ -97,7 +97,13 @@ function save(history) {
   copy('work',stage+'/src')
   write(stage+'/record.json',r)
   fs.writeFileSync(stage+'/changes.patch',diff.stdout)
-  fs.renameSync(stage,dir)
+  for(let attempt=0;;attempt++) {
+    try { fs.renameSync(stage,dir); break }
+    catch(error) {
+      if(attempt>=5 || !['EBUSY','EPERM','EACCES'].includes(error.code)) throw error
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)),0,0,50*(attempt+1))
+    }
+  }
   history.push(r)
   draft()
 }

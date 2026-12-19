@@ -1,0 +1,87 @@
+{
+  "title": "日志分行器 · 跨块读取与换行边界",
+  "rounds": [
+    {
+      "type": "计划",
+      "question": "我这边读日志拿到的是一块一块的字符串，后面统计那部分我写好了，传给它一行就行。你先帮我理一下读的这部分怎么接，文件大的话我不想整个读进来",
+      "process": "核对接口约束。上游已完成字符解码，下游逐行消费，不需要改统计函数。",
+      "answer": "在两边中间放一个生成器，凑齐一行就交给统计函数。先拿几段字符串把跨块的情况跑通，再处理换行符和文件末尾。这里有个前提，传进来的是已经解码的字符串块，如果实际拿到的是 Buffer，需要在上游做流式解码。",
+      "summary": "保留统计接口，用生成器连接上下游。",
+      "note": "同一行可能分散在多次读取中。",
+      "author": "无",
+      "write": {}
+    },
+    {
+      "type": "用户实现",
+      "question": "我先这么写的，yield* 这里就是把数组里的字符串一个一个往外给吧，那我每次读的长度固定成 4096 是不是也没关系",
+      "process": "查看 lines.cjs 中 yield* 和 split 的位置。把同一条记录拆成两块来推演输出。",
+      "answer": "对，yield* 会逐个给出数组元素。问题在 split 的位置。比如第一块以「请求超」结尾，第二块以「时」开头，第一块读完你就把「请求超」交出去了。4096 可以照用，先别交出每块切完的最后一段。",
+      "summary": "逐项输出没问题，块尾可能只是半行。",
+      "note": "用户已经掌握生成器，疑问在分块边界。",
+      "author": "用户",
+      "write": {
+        "lines.cjs": "module.exports = function* lines(chunks) {\n  for (const chunk of chunks) {\n    yield* chunk.split('\\n')\n  }\n}\n"
+      }
+    },
+    {
+      "type": "讨论",
+      "question": "那最后一段我先 pop 出来，跟下一块拼。刚好读到换行的话 pop 出来的不是空串吗",
+      "process": "对比 \"a\\n\" 和 \"a\\n\\n\" 的分割结果。",
+      "answer": "正好。比如 \"a\\n\\n\" 切出来是 [\"a\", \"\", \"\"]，拿走最后那个空串还剩 [\"a\", \"\"]。中间那个空串才是一条真实的空行，所以这里别用 filter(Boolean)。",
+      "summary": "只拿走末项，保留中间空行。",
+      "note": "讨论轮无需改代码。",
+      "author": "无",
+      "write": {}
+    },
+    {
+      "type": "用户实现",
+      "question": "改了下。我把最后的 if 放循环外面了，不然没换行结尾的那条一直出不来。你看这样会不会多算一行",
+      "process": "检查 rest 的更新和循环后的条件，分别推演末尾有无 LF。",
+      "answer": "不会。以换行结束时 rest 是空串，循环外不会再给一条。没有换行时，剩下的内容才会在这里交出去。现在这版只按 LF 切，Windows 日志还得看一下行尾。",
+      "summary": "末尾补发条件正确，尚未兼容 CRLF。",
+      "note": "引入 B1，普通 LF 样例不会暴露问题。",
+      "author": "用户",
+      "write": {
+        "lines.cjs": "module.exports = function* lines(chunks) {\n  let rest = ''\n  for (const chunk of chunks) {\n    const parts = (rest + chunk).split('\\n')\n    rest = parts.pop()\n    yield* parts\n  }\n  if (rest) yield rest\n}\n"
+      },
+      "issue": "B1",
+      "phase": "引入"
+    },
+    {
+      "type": "排查",
+      "question": "确实有点怪，统计里同一个 ERROR 分成两项了。我把 key 转成 JSON 看了下，有个是 \"ERROR\\r\"。我在统计前 trim 一下行不行",
+      "process": "用两个块 \"a\\r\" 和 \"\\nb\\n\" 检查跨块换行。对照实际输出中的转义字符。",
+      "answer": "这里会多留下一个 \\r。trim() 能让这两个 key 合并，但也会把原文的缩进和末尾空格删掉。既然读取层负责拆行，就在这一层把 CRLF 作为一个换行处理，统计那边不用动。",
+      "summary": "定位残留的回车，避免误删有效空白。",
+      "note": "B1 的失败输入把 CR 和 LF 放在不同块中。",
+      "author": "无",
+      "write": {},
+      "issue": "B1",
+      "phase": "复现"
+    },
+    {
+      "type": "修改",
+      "question": "空格得留着，日志里有缩进。那就改 split 那里吧，单独一个 \\r 先别当换行",
+      "process": "保持拼接顺序，分隔符改成可选 CR 后接 LF。用原检查程序复测。",
+      "answer": "改成了 split(/\\r?\\n/)。上一块末尾的 \\r 会先留在 rest，下一块开头如果是 \\n，拼起来才一起切掉。孤立的 \\r 仍然在原文里。",
+      "summary": "同时接受 LF 和 CRLF，保留孤立回车。",
+      "note": "同一输入在修复前后行为不同。",
+      "author": "AI",
+      "write": {
+        "lines.cjs": "module.exports = function* lines(chunks) {\n  let rest = ''\n  for (const chunk of chunks) {\n    const parts = (rest + chunk).split(/\\r?\\n/)\n    rest = parts.pop()\n    yield* parts\n  }\n  if (rest) yield rest\n}\n"
+      },
+      "issue": "B1",
+      "phase": "修复"
+    },
+    {
+      "type": "验收",
+      "question": "还有个事，如果一直读不到换行，是不是 rest 就跟文件一样大了？之前那几个例子也一起跑下",
+      "process": "重新运行六组输入，另外检查 rest 在连续无换行块中的增长。",
+      "answer": "是的。六组样例都通过了，但它们只检查拆行结果。整份文件只有一行时，rest 最终要容纳整份文件，反复拼接和扫描还会拖慢读取。要限制内存，需要给单行设上限，或者让统计函数接受分段输入。当前版本没加这两项限制。",
+      "summary": "功能用例通过，内存仍受最长行约束。",
+      "note": "区分测试覆盖与性能推断。",
+      "author": "无",
+      "write": {}
+    }
+  ]
+}
