@@ -39,7 +39,7 @@
       "process": "检查 lines.cjs 中 pop 和循环外的 if。",
       "answer": "这版可以。`\"a\\n\\nb\"` 切完拿走 b，剩下 `[\"a\", \"\"]` 都会交给 count，最后再补上 b。",
       "summary": "循环外的判断保留了文件中间的空行。",
-      "note": "从本版开始追踪 B1。前面的输入只用 LF，还看不出回车残留。",
+      "note": "从本版开始跟踪 B1。当前只讨论了 LF，混合行尾还需要检查。",
       "author": "用户",
       "write": {
         "lines.cjs": "module.exports = function* lines(chunks) {\n  let rest = ''\n  for (const chunk of chunks) {\n    const parts = (rest + chunk).split('\\n')\n    rest = parts.pop()\n    yield* parts\n  }\n  if (rest) yield rest\n}\n"
@@ -57,7 +57,15 @@
       "author": "无",
       "write": {},
       "issue": "B1",
-      "phase": "复现"
+      "phase": "复现",
+      "expectFailure": "\"actual\":[\"ERROR\",\"ERROR\\r\"]",
+      "onPass": {
+        "question": "另一份日志是 Windows 上拷过来的，两种换行混着读也能合到一个 ERROR 吗？",
+        "process": "运行同一份分行测试，检查混合行尾与缩进。",
+        "answer": "两条都读成了 ERROR，有前导空格的记录仍然能区分开。",
+        "summary": "混合行尾检查通过。",
+        "note": "当前版本未复现 B1，跳过对应修改。"
+      }
     },
     {
       "type": "修改",

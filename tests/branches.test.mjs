@@ -1,0 +1,89 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+import {spawnSync} from 'node:child_process'
+import {fileURLToPath} from 'node:url'
+import {nextTurn,visibleState,rolePrompt} from '../studio/turn.mjs'
+
+const cli=fileURLToPath(new URL('../project-replay/scripts/replay.mjs',import.meta.url))
+function workspace(t){
+  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'replay-check-'))
+  t.after(()=>fs.rmSync(dir,{recursive:true,force:true}))
+  return dir
+}
+function put(file,data){
+  fs.writeFileSync(file,typeof data==='string'?data:JSON.stringify(data))
+}
+function invoke(cwd,...args){
+  return spawnSync(process.execPath,args,{cwd,encoding:'utf8'})
+}
+test('正确实现自动改走通过分支，不出现错误叙述或修复补丁',t=>{
+  const root=workspace(t),out=path.join(root,'out')
+  const story=JSON.parse(fs.readFileSync('examples/story.json','utf8'))
+  story.rounds[3].write=story.rounds[5].write
+  put(root+'/story.json',story)
+  const p=invoke('.', 'studio/main.mjs','build','examples/source',root+'/story.json',out,'examples/check.cjs')
+  assert.equal(p.status,0,p.stderr)
+  assert.equal(fs.readdirSync(out+'/rounds').length,6)
+  const record=JSON.parse(fs.readFileSync(out+'/rounds/R05/record.json','utf8'))
+  assert.equal(record.phase,'未复现')
+  for(const file of ['01-dialogue.md','02-rounds.md','review.html','plan.md']){
+    const text=fs.readFileSync(out+'/'+file,'utf8')
+    assert(!text.includes('还真有个'))
+    assert(!text.includes('怎么会重复呢'))
+  }
+  assert.equal(invoke(out,cli,'verify').status,0)
+})
+
+test('缺依赖、错误断言与修改验证脚本均不能冒充目标故障或修复',t=>{
+  const dir=workspace(t)
+  const result=invoke(dir,cli,'init',path.resolve('examples/source'))
+  assert.equal(result.status,0,result.stderr)
+  const driver=dir+'/driver.cjs'
+  function save(phase,expectFailure){
+    put(dir+'/next.json',{type:phase||'计划',question:'问',answer:'答',summary:'摘要',note:'未来目标',process:'过程',
+      issue:phase?'A':'',phase,test:expectFailure?[process.execPath,driver]:[],testFiles:['check.js'],expectFailure})
+    return invoke(dir,cli,'save')
+  }
+  assert.equal(save('').status,0)
+  put(dir+'/work/check.js','throw Error("test")')
+  put(dir+'/work/app.js','module.exports=1')
+  assert.equal(save('引入').status,0)
+  put(driver,"require('./missing.cjs')")
+  assert.match(save('复现','missing.cjs').stderr,/运行错误/)
+  const body="require('node:assert').equal(require(process.cwd()+'/app.js'),2,'case-A')"
+  put(driver,body)
+  assert.match(save('复现','case-B').stderr,/失败与指定用例不符/)
+  assert.equal(save('复现','case-A').status,0)
+  put(dir+'/work/app.js','module.exports=2')
+  put(driver,'')
+  assert.match(save('修复','case-A').stderr,/测试依据变化/)
+  put(driver,body)
+  put(dir+'/work/check.js','')
+  assert.match(save('修复','case-A').stderr,/测试依据变化/)
+  put(dir+'/work/check.js','throw Error("test")')
+  assert.equal(save('修复','case-A').status,0)
+})
+
+test('两个角色只能看到当轮材料，模型提案不改工作区',async t=>{
+  const root=workspace(t)
+  fs.mkdirSync(root+'/rounds/R01',{recursive:true})
+  fs.mkdirSync(root+'/work')
+  put(root+'/plan.md','未来计划')
+  put(root+'/work/app.js','const visible=1')
+  put(root+'/rounds/R01/record.json',{question:'已有问题',answer:'已有回答',note:'未来剧透',test:['隐私路径'],result:{code:1,detail:'用例失败',output:'保密输出'}})
+  const state=visibleState(root)
+  for(const role of ['assistant','user']){
+    const text=rolePrompt(state,role,'当前请求')
+    assert.doesNotMatch(text,/未来计划|未来剧透|隐私路径|保密输出/)
+    assert.match(text,/用例失败/)
+    assert.match(text,/const visible/)
+  }
+  put(root+'/input','当前请求')
+  t.mock.method(globalThis,'fetch',async()=>Response.json({response:JSON.stringify({answer:'改动建议',summary:'结论',write:{'app.js':'new'},test:['不要执行']})}))
+  await nextTurn(root,'assistant',root+'/input',root+'/proposal','test')
+  assert.equal(fs.readFileSync(root+'/work/app.js','utf8'),'const visible=1')
+  assert(!('test' in JSON.parse(fs.readFileSync(root+'/proposal','utf8'))))
+})

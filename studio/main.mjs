@@ -4,6 +4,7 @@ import {fileURLToPath} from 'node:url'
 import {spawnSync} from 'node:child_process'
 import assert from 'node:assert/strict'
 import {validate,prompt,generate} from './story.mjs'
+import {nextTurn} from './turn.mjs'
 
 const cli=fileURLToPath(new URL('../project-replay/scripts/replay.mjs',import.meta.url))
 const read=file=>fs.readFileSync(file,'utf8').replace(/^\uFEFF/,'')
@@ -21,7 +22,8 @@ function build(source,script,out,check) {
   for(const [i,r] of rounds.entries()) {
     for(const key of ['question','process','summary','answer','note','type','author'])
       assert(typeof r[key]==='string' && r[key].trim(),'请检查第 '+(i+1)+' 轮 '+key)
-    assert(!r.test && !r.result && !r.command,'剧本不能指定执行命令')
+    assert(!r.test && !r.result && !r.command && !r.testFiles,'剧本不能指定执行命令')
+    if(r.onPass)assert(r.issue && r.phase==='复现','onPass 需要关联问题的复现轮')
     assert(r.write && typeof r.write==='object' && !Array.isArray(r.write))
     if(!i) assert(r.type==='计划' && !Object.keys(r.write).length)
     for(const [name,content] of Object.entries(r.write)) {
@@ -33,8 +35,12 @@ function build(source,script,out,check) {
   }
   fs.mkdirSync(out)
   engine(out,'init',path.resolve(source))
-  fs.writeFileSync(path.join(out,'plan.md'),'# '+title+'\n\n'+rounds.map((r,i)=>(i+1)+'. '+r.type+' · '+r.note).join('\n'))
+  const plan=path.join(out,'plan.md')
+  fs.writeFileSync(plan,'# '+title+'\n\n')
+  const skipped=new Set()
+  let saved=0
   for(const [i,r] of rounds.entries()) {
+    if(r.issue && skipped.has(r.issue))continue
     for(const [name,content] of Object.entries(r.write)) {
       const dest=path.join(out,'work',name)
       if(content===null) fs.unlinkSync(dest)
@@ -43,11 +49,15 @@ function build(source,script,out,check) {
         fs.writeFileSync(dest,content)
       }
     }
-    const {type,question,summary,answer,note,author,issue='',phase=''}=r
+    const {type,question,summary,answer,note,author,issue='',phase='',expectFailure,onPass}=r
     const test=check && (phase==='复现'||phase==='修复'||i===rounds.length-1) ? [process.execPath,path.resolve(check)] : []
-    fs.writeFileSync(path.join(out,'next.json'),JSON.stringify({type,question,process:r.process,summary,answer,note,author,issue,phase,test}))
-    console.log('保存第 '+(i+1)+' 轮 · '+type)
+    fs.writeFileSync(path.join(out,'next.json'),JSON.stringify({type,question,process:r.process,summary,answer,note,author,issue,phase,test,expectFailure,onPass}))
     engine(out,'save')
+    const key='R'+String(++saved).padStart(2,'0')
+    const actual=json(path.join(out,'rounds',key,'record.json'))
+    if(actual.phase==='未复现')skipped.add(issue)
+    fs.appendFileSync(plan,key+' · '+actual.type+' · '+actual.note+'\n\n')
+    console.log(key,actual.type,actual.phase,actual.result?.detail??'')
   }
   review(out)
 }
@@ -70,6 +80,7 @@ function review(out) {
 const [action,...args]=process.argv.slice(2)
 if(action==='prepare') fs.writeFileSync(args[1],prompt(args[0],args[2],args[3]),{flag:'wx'})
 else if(action==='generate') await generate(...args)
+else if(action==='turn') await nextTurn(...args)
 else if(action==='build') build(...args)
 else if(action==='review') review(...args)
-else console.log('npm run demo\nnpm start -- prepare 源码目录 prompt.txt "学习目标" [整数种子]\nnpm start -- generate prompt.txt 本地模型名 story.json\nnpm start -- build 源码目录 story.json 新目录 [可信测试驱动.cjs]\nnpm start -- review 已有回放目录')
+else console.log('npm run demo\nnpm start -- prepare 源码目录 prompt.txt "学习目标" [整数种子]\nnpm start -- generate prompt.txt 本地模型名 story.json\nnpm start -- build 源码目录 story.json 新目录 [可信测试驱动.cjs]\nnpm start -- turn 回放目录 user|assistant 输入文本 输出文件 [本地模型名]\nnpm start -- review 已有回放目录')
