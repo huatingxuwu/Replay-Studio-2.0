@@ -5,7 +5,8 @@ import {fileURLToPath} from 'node:url'
 import {spawnSync} from 'node:child_process'
 import {createHash} from 'node:crypto'
 import assert from 'node:assert/strict'
-import {validate,prompt,generate} from './story.mjs'
+import {validate,prompt,generate,sourceFiles} from './story.mjs'
+import {installed,plan as dependencyPlan,outline,locate} from './planner.mjs'
 import {nextTurn} from './turn.mjs'
 import {records,session} from './session.mjs'
 import {aggregate} from './behavior.mjs'
@@ -97,31 +98,48 @@ function build([source,script,out,check,...options],previewFile) {
     console.log(key,actual.type,actual.phase,actual.result?.detail??'')
   }
   const audit=engine(out,'verify',...(check?[]:['--source-only']))
-  review(out,records(out),previewFile || 'review.html',Boolean(previewFile),audit)
+  return review(out,records(out),previewFile || 'review.html',Boolean(previewFile),audit)
 }
 
-function preview(source,script,dest,check,...options) {
+async function preview(source,script,dest,check,...options) {
   assert(dest && /\.html$/i.test(dest) && !fs.existsSync(dest),'请指定新的 .html 文件')
   const temp=fs.mkdtempSync(path.join(os.tmpdir(),'studio-preview-'))
   try {
-    build([source,script,path.join(temp,'lesson'),check,...options],path.resolve(dest))
+    await build([source,script,path.join(temp,'lesson'),check,...options],path.resolve(dest))
   } finally {
     fs.rmSync(temp,{recursive:true,force:true,maxRetries:3})
   }
 }
 
-function review(out,rows=records(out),dest='review.html',portable=false,audit=engine(out,'status','--read-only')) {
+async function review(out,rows=records(out),dest='review.html',portable=false,audit=engine(out,'status','--read-only')) {
   assert(rows.length,'暂无已保存轮次')
   for(const row of rows)row.sizeHint=measure(row).hint
   const data={title:read(path.join(out,'plan.md')).split('\n')[0].replace(/^#\s*/,''),rows,audit,portable}
+  if(installed()){
+    try{
+      data.route=await dependencyPlan(sourceFiles(path.join(out,'baseline')))
+      await locate(data.route,rows,key=>sourceFiles(path.join(out,'rounds',key,'src')))
+    }
+    catch(error){console.warn('跳过可选依赖规划：'+error.message)}
+  }
   const html=read(new URL('review.html',import.meta.url)).replace('/*DATA*/',()=>JSON.stringify(data).replaceAll('<','\\u003c'))
   const file=path.resolve(out,dest)
-  fs.writeFileSync(file,html,{flag:portable?'wx':'w'})
+  fs.writeFileSync(file,html,{flag:dest==='review.html'?'w':'wx'})
   console.log(audit,file)
 }
 
 const [action,...args]=process.argv.slice(2)
-if(action==='prepare') fs.writeFileSync(args[1],prompt(args[0],args[2],args[3]),{flag:'wx'})
+if(action==='plan'){
+  const route=await dependencyPlan(sourceFiles(args[0]))
+  const text=JSON.stringify(route,null,2)
+  if(args[1])fs.writeFileSync(args[1],text+'\n',{flag:'wx'})
+  else console.log(text)
+}
+else if(action==='prepare'){
+  const files=sourceFiles(args[0])
+  const route=installed()?outline(await dependencyPlan(files)):''
+  fs.writeFileSync(args[1],prompt(files,args[2],args[3],route),{flag:'wx'})
+}
 else if(action==='generate') await generate(...args)
 else if(action==='turn') await nextTurn(...args)
 else if(action==='stats')console.log(JSON.stringify(aggregate(json(args[0])),null,2))
@@ -135,7 +153,7 @@ else if(action==='probe'){
 else if(action==='session'){
   const [dir,config,dest]=args
   if(fs.existsSync(dest+'.html'))throw Error('审阅页已存在')
-  review(dir,await session(dir,config,dest),path.resolve(dest+'.html'))
+  await review(dir,await session(dir,config,dest),path.resolve(dest+'.html'))
 }
 else if(action==='audit'){
   const rows=records(args[0])
@@ -150,10 +168,17 @@ else if(action==='bench'){
   })
   console.log(JSON.stringify(reports,null,2))
 }
-else if(action==='build') build(args)
+else if(action==='build') await build(args)
 else if(action==='revise') revise(...args)
-else if(action==='preview') preview(...args)
-else if(action==='review') review(args[0])
+else if(action==='preview') await preview(...args)
+else if(action==='review'){
+  const [dir,name]=args
+  if(name!==undefined){
+    validate(name)
+    assert(!name.includes('/')&&/\.html$/i.test(name)&&!fs.existsSync(path.join(dir,name)),'请指定新 HTML 文件名')
+  }
+  await review(dir,records(dir),name)
+}
 else if(action==='verify') console.log(engine(args[0],'verify'))
 else if(action==='retest'){
   const [dir,key,...command]=args
@@ -162,4 +187,4 @@ else if(action==='retest'){
   if(result.error)throw result.error
   process.exitCode=result.status??1
 }
-else console.log('npm run demo\nnpm start -- prepare 源码目录 prompt.txt "学习目标" [整数种子]\nnpm start -- generate prompt.txt 本地模型名 story.json\nnpm start -- preview 源码目录 story.json 新文件.html [可信测试驱动.cjs [--check-changes]]\nnpm start -- build 源码目录 story.json 新目录 [可信测试驱动.cjs [--check-changes]]\nnpm start -- turn 回放目录 user|assistant 输入文本 输出文件 [本地模型名]\nnpm start -- review 已有回放目录\nnpm start -- verify 回放目录\nnpm start -- retest 回放目录 R01 测试程序 [参数...]\nnpm start -- bench 回放目录 [其他目录...]\nnpm start -- revise 原剧本.json revisions.json 新剧本.json\nnpm start -- audit 回放目录\nnpm start -- session 回放目录 角色配置.json 输出.json\nnpm start -- probe 源码目录 驱动.cjs 候选.json 结果.json\nnpm start -- stats DevGPT快照.json')
+else console.log('npm run demo\nnpm start -- plan 源码目录 [新路线.json]\nnpm start -- prepare 源码目录 prompt.txt "学习目标" [整数种子]\nnpm start -- generate prompt.txt 本地模型名 story.json\nnpm start -- preview 源码目录 story.json 新文件.html [可信测试驱动.cjs [--check-changes]]\nnpm start -- build 源码目录 story.json 新目录 [可信测试驱动.cjs [--check-changes]]\nnpm start -- turn 回放目录 user|assistant 输入文本 输出文件 [本地模型名]\nnpm start -- review 已有回放目录 [新文件名.html]\nnpm start -- verify 回放目录\nnpm start -- retest 回放目录 R01 测试程序 [参数...]\nnpm start -- bench 回放目录 [其他目录...]\nnpm start -- revise 原剧本.json revisions.json 新剧本.json\nnpm start -- audit 回放目录\nnpm start -- session 回放目录 角色配置.json 输出.json\nnpm start -- probe 源码目录 驱动.cjs 候选.json 结果.json\nnpm start -- stats DevGPT快照.json')

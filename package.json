@@ -1,12 +1,17 @@
 {
   "name": "project-replay-studio",
-  "version": "3.5.0",
+  "version": "3.6.0",
   "private": true,
-  "engines": {"node": ">=22"},
+  "engines": {
+    "node": ">=22"
+  },
   "scripts": {
     "local": "node studio/local.mjs",
     "start": "node studio/main.mjs",
     "demo": "node studio/demo.mjs",
     "test": "node --test tests/*.test.mjs"
+  },
+  "optionalDependencies": {
+    "@vscode/tree-sitter-wasm": "0.3.1"
   }
 }
