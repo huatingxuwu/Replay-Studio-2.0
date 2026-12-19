@@ -1,4 +1,4 @@
-# Project Replay Studio 2.0
+# Project Replay Studio 3.0
 
 把完成的项目拆成可逐轮查看的开发练习。每一轮都能对照用户提问、AI 答复、源码变化和测试输出，适合课堂演示、代码讲解和调试练习。
 
@@ -63,9 +63,21 @@ npm start -- build ./source story.json ./lesson
 npm start -- build examples/source examples/story.json ./tested examples/check.cjs
 ```
 
-同一 issue 按“引入、复现、修复”推进。驱动在复现轮、修复轮和末轮运行。复现期待非零退出码，修复期待 0。要核对失败是否来自预定断言。绝对路径、测试输出和补丁会出现在材料中，分享前请检查。失败时保留已构建轮，修改剧本后换新目录重建。
+### 根据实测结果选择分支
+
+同一 issue 按“引入、复现、修复”推进。驱动在复现轮、修复轮和末轮运行。首次复现轮可增加两个字段，参见 [B1 样例](examples/story.json)。
+
+- `expectFailure` 是目标失败的特征文本，应出现在标准错误或标准输出最后一行。建议选唯一的断言或实际值。省略时只接受识别出的 AssertionError。常见的缺依赖、语法错误等会停止构建。
+- `onPass` 只包含 question、process、answer、summary、note 五项替代文案。若首次复现直接通过，工具保留当轮测试和代码，登记“未复现”，按问题 ID 跳过后续关联轮次。没有替代文案则停止，避免写出假的失败。把依赖该故障的改动放在同一 issue 内，独立功能另开一轮。
+- 复测会比对命令及识别出的脚本内容摘要。手动归档时可在 next.json 的 `testFiles` 里登记额外测试文件相对路径。源码依赖、环境和所有间接导入不会自动纳入，仍需核对用例语义。旧版未存摘要的故障从首次复现之前 fork 再测。
+
+绝对路径、测试输出和补丁会出现在材料中，分享前请检查。失败时保留已构建轮，修改剧本后换新目录重建。
 
 ### 3. 审阅和交付
+
+打开「验证记录」查看问题结果、命令与测试文件摘要、关键断言及最后一行输出。相邻失败证据变化会有提示，点击轮次可查看完整日志。提示是复核线索，不能自动证明故障原因。
+
+![验证记录示例](docs/verification.png)
 
 - review.html 内嵌问答、差异和测试输出，可独立打开。检索覆盖提问、答复、讲解点、文件名和问题编号。重复和空泛措辞提示仅供参考。
 - 校订后先点「应用校订」，然后另存审阅页或重新导出 Markdown。编辑只影响当前页面和新下载的文件，原始剧本、历史快照和执行证据保持不变。需要重建时把文字同步回 story.json。
@@ -74,8 +86,19 @@ npm start -- build examples/source examples/story.json ./tested examples/check.c
 
 ### 逐轮模式与开发
 
+若想随时根据反馈调整下一轮，可以分别为模拟用户和编程助手生成提示。以下命令在 Studio 根目录执行。lesson 是已初始化的回放，goal.txt 写学习者背景与目标，question.txt 写选定的问题。
+
+```powershell
+npm start -- turn ./lesson user goal.txt user-prompt.txt
+npm start -- turn ./lesson assistant question.txt assistant-prompt.txt
+```
+
+默认导出提示文本。末尾追加本机 Ollama 模型名时，输出改为 JSON 提案。两个角色只接收输入文本、work 中的源码、已归档问答和检查摘要，不载入 baseline、plan.md、讲解备注或完整命令。请单独检查输入中是否包含答案。当前工作区只支持总计 120 KB 以内的 UTF-8 文本。历史过长时应留意模型上下文限制。
+
+工具不自动执行模型返回的代码。审阅后手动更新 work、填写 next.json 并运行 save，下一轮再读取结果。批量 build 负责按测试挑选已写好的分支，turn 负责单轮提案，两者可以独立使用。
+
 较大工程用 [Skill](project-replay/SKILL.md) 或在独立空目录逐轮运行 project-replay/scripts/replay.mjs。支持 init、save、status、fork、verify。将 project-replay 子目录复制到 ~/.codex/skills/ 后可在新会话调用 $project-replay。审阅界面在完整项目中。
 
-[需求](需求文档-v2.md) · [对话写作规范](project-replay/dialogue.md) · [测试驱动](examples/check.cjs)
+[需求](需求文档-v2.md) · [对话写作规范](project-replay/dialogue.md) · [测试驱动](examples/check.cjs) · [调研与对照实验设计](docs/相关研究与迭代建议.md)
 
 运行 `npm test` 检查回放、写作上下文、模型接口模拟响应、路径校验与输出。

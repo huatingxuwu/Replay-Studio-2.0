@@ -21,7 +21,7 @@ footer{margin-top:20px;color:#607084;font-size:13px;white-space:pre-wrap}#search
 </style>
 <header><strong>◫ Replay</strong><small>模拟开发回放　/　离线审阅</small><button class="push" id="chat">导出对话 ↓</button><button id="table">导出讲解表 ↓</button><button id="save">另存审阅页 ↓</button></header>
 <main><div class="bar"><h1 id="title"></h1><small id="count"></small></div>
-<nav><button id="detail">逐轮回放</button><button id="questions">只读用户发言</button><button id="all">讲解总表</button><input class="push" id="search" placeholder="搜索发言、代码文件、问题编号" size="28"></nav>
+<nav><button id="detail">逐轮回放</button><button id="questions">只读用户发言</button><button id="all">讲解总表</button><button id="proof">验证记录</button><input class="push" id="search" placeholder="搜索发言、文件、问题或断言" size="28"></nav>
 <div id="view"></div><footer id="audit"></footer></main>
 <script id="data" type="application/json">/*DATA*/</script>
 <script>
@@ -29,11 +29,15 @@ const $=id=>document.getElementById(id)
 const data=JSON.parse($('data').textContent), rows=data.rows
 let mode='detail',index=0,dirty=false
 const esc=s=>String(s).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;')
-const status=r=>r.result?r.result.code===0?'测试通过':'退出码 '+r.result.code:'未运行'
+const status=r=>r.result?r.result.code===0?'测试通过':r.phase==='复现'?'已复现':'退出码 '+Number(r.result.code):'未运行'
 const change=r=>r.files.length?(r.author||'未标注')+' · '+r.files.join(', '):'无修改'
 const log=r=>r.result?JSON.stringify(r.test)+'\n'+r.result.output:''
 const issue=r=>[r.issue,r.phase].filter(Boolean).join(' ')
 function hint(r) {
+  if(!r.files.length && /我(刚才|刚刚|刚|已经)?(修改了|改了|加了|删了|写了)/.test(r.question))return '用户提到修改，本轮没有对应补丁，请核对上一版。'
+  if(!r.result && /已通过测试|测试通过|已复测|我重跑了/.test(r.answer))return '答复提到已验证，本轮没有执行记录。'
+  if(r.result?.code && /全部通过|都通过了/.test(r.answer))return '执行结果与通过声明可能不符。'
+  if(r.result?.changedFailure)return '上次与本次的失败证据不同，请比较对应断言。'
   if(rows.filter(x=>x.question.trim()===r.question.trim()).length>1)return '重复发言，检查上下文'
   if(/^(请|帮我|请帮我)?(继续|下一步|修复一下|修好了吗|优化一下|再试一次|完善一下|还有吗)[？。?!！]*$/.test(r.question.trim()))return '可补充具体卡点'
   if(/首先.*其次.*最后|全面系统|详细阐述|请你扮演/.test(r.question))return '检查是否像任务指令'
@@ -44,12 +48,20 @@ $('count').textContent=rows.length+' 轮 · '+rows.filter(r=>r.files.length).len
 $('audit').textContent=data.audit.trim().replaceAll('\n\n','　/　')+'\n问答与贡献归属为模拟。校订仅保存在本页，离开前请另存审阅页。'
 function render(){
   const q=$('search').value.trim().toLowerCase()
-  const ids=rows.flatMap((r,i)=>[r.key,r.type,r.question,r.answer,change(r),issue(r),r.note].join(' ').toLowerCase().includes(q)?[i]:[])
-  for(const m of ['detail','questions','all'])$(m).classList.toggle('on',mode===m)
+  const ids=rows.flatMap((r,i)=>[r.key,r.type,r.question,r.answer,change(r),issue(r),r.note,r.result?.detail,r.result?.observation].join(' ').toLowerCase().includes(q)?[i]:[])
+  for(const m of ['detail','questions','all','proof'])$(m).classList.toggle('on',mode===m)
   if(!ids.length){$('view').textContent='没有匹配轮次，试试其他关键词。';return}
   if(!ids.includes(index))index=ids[0]
   const link=i=>'<button data-i="'+i+'">'+esc(rows[i].key)+'</button>'
-  if(mode==='all'){
+  if(mode==='proof'){
+    $('view').innerHTML='<section><b>验证记录</b><p class="muted">相同摘要表示命令和登记的测试文件相同。点击轮次查看完整输出。</p>'+ids.map(i=>{
+      const r=rows[i],message=hint(r)
+      if(!r.issue&&!r.result&&!message)return ''
+      const info=r.identity?'测试摘要 '+r.identity.id.slice(0,12)+' · '+r.identity.files.join(' / '):''
+      const evidence=[r.result?.detail,r.result?.observation].filter(Boolean).join('\n')
+      return '<div class="bar">'+link(i)+'<b>'+esc(issue(r)||r.type)+'</b><small>'+status(r)+'</small><small class="push">'+esc(info)+'</small></div><p class="warn">'+esc(message)+'</p>'+(evidence?'<pre>'+esc(evidence)+'</pre>':'<p>'+esc(r.summary)+'</p>')
+    }).join('')+'</section>'
+  }else if(mode==='all'){
     $('view').innerHTML='<div class="sheet"><table><tr><th>轮次</th><th>提问</th><th>代码变化</th><th>答复摘要</th><th>讲解点</th><th>测试</th></tr>'+ids.map(i=>{
       const r=rows[i]
       return '<tr><td>'+link(i)+'</td>'+[r.question,change(r),r.summary,r.note+' '+issue(r),status(r)].map(v=>'<td>'+esc(v)+'</td>').join('')+'</tr>'
@@ -104,7 +116,7 @@ $('save').onclick=()=>{
   dirty=false
 }
 window.onbeforeunload=e=>{if(dirty){e.preventDefault();e.returnValue=true}}
-for(const m of ['detail','questions','all'])$(m).onclick=()=>{mode=m;render()}
+for(const m of ['detail','questions','all','proof'])$(m).onclick=()=>{mode=m;render()}
 $('search').oninput=render
 render()
 </script></html>
