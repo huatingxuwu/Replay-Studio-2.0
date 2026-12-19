@@ -72,6 +72,26 @@ test('正确实现自动改走通过分支，不出现错误叙述或修复补�
   assert.equal(fs.readdirSync(out+'/rounds').length,6)
   const record=JSON.parse(fs.readFileSync(out+'/rounds/R05/record.json','utf8'))
   assert.equal(record.phase,'未复现')
+  const edit=(sourceRound,onPass,fields)=>({storyHash:record.storyHash,sourceRound,onPass,fields})
+  const apply=(edits,script=root+'/story.json')=>{
+    put(root+'/edits.json',edits)
+    return invoke('.','studio/main.mjs','revise',script,root+'/edits.json',root+'/new.json')
+  }
+  const final=JSON.parse(fs.readFileSync(out+'/rounds/R06/record.json','utf8'))
+  assert.equal(final.sourceRound,7)
+  assert.notEqual(apply([edit(5,true,{write:'禁止修改代码'})]).status,0)
+  const edits=[edit(5,true,{question:'改过的分支问题'}),edit(7,false,{answer:'改过的最后答复'})]
+  assert.equal(apply(edits).status,0)
+  assert.notEqual(apply(edits).status,0)
+  assert.match(apply(edits,root+'/new.json').stderr,/剧本已变化/)
+  const updated=JSON.parse(fs.readFileSync(root+'/new.json','utf8'))
+  const expected=structuredClone(story)
+  expected.rounds[4].onPass.question='改过的分支问题'
+  expected.rounds[6].answer='改过的最后答复'
+  assert.deepEqual(updated,expected)
+  const rebuilt=invoke('.','studio/main.mjs','build','examples/source',root+'/new.json',root+'/rebuilt','examples/check.cjs')
+  assert.equal(rebuilt.status,0,rebuilt.stderr)
+  assert.match(fs.readFileSync(root+'/rebuilt/01-dialogue.md','utf8'),/改过的分支问题[\s\S]*改过的最后答复/)
   for(const file of ['01-dialogue.md','02-rounds.md','review.html','plan.md']){
     const text=fs.readFileSync(out+'/'+file,'utf8')
     assert(!text.includes('还真有个'))

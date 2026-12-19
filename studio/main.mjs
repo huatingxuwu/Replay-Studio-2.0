@@ -3,6 +3,7 @@ import os from 'node:os'
 import path from 'node:path'
 import {fileURLToPath} from 'node:url'
 import {spawnSync} from 'node:child_process'
+import {createHash} from 'node:crypto'
 import assert from 'node:assert/strict'
 import {validate,prompt,generate} from './story.mjs'
 import {nextTurn} from './turn.mjs'
@@ -13,6 +14,26 @@ import {probe} from './probe.mjs'
 const cli=fileURLToPath(new URL('../project-replay/scripts/replay.mjs',import.meta.url))
 const read=file=>fs.readFileSync(file,'utf8').replace(/^\uFEFF/,'')
 const json=file=>JSON.parse(read(file))
+const storyId=story=>createHash('sha256').update(JSON.stringify(story)).digest('hex')
+
+function revise(script,changes,dest){
+  const story=json(script),edits=json(changes)
+  assert(Array.isArray(edits)&&edits.length,'没有校订内容')
+  const hash=storyId(story),seen=new Set()
+  for(const {sourceRound,storyHash,onPass,fields} of edits){
+    assert(hash===storyHash,'剧本已变化，请使用生成页面时的原剧本')
+    assert(Number.isInteger(sourceRound)&&!seen.has(sourceRound)&&typeof onPass==='boolean','轮次重复或无效')
+    seen.add(sourceRound)
+    const round=story.rounds[sourceRound-1]
+    const target=onPass?round?.onPass:round
+    assert(target&&fields&&Object.keys(fields).length,'轮次或分支不存在')
+    for(const [key,value] of Object.entries(fields)){
+      assert(['question','answer','summary','note'].includes(key)&&typeof value==='string'&&value.trim(),'只接受非空文字校订')
+      target[key]=value
+    }
+  }
+  fs.writeFileSync(dest,JSON.stringify(story,null,2)+'\n',{flag:'wx'})
+}
 
 function engine(cwd,...argv) {
   const p=spawnSync(process.execPath,[cli,...argv],{cwd,encoding:'utf8'})
@@ -27,7 +48,8 @@ function build([source,script,out,check,...options],previewFile) {
   const checkChanges=options.includes('--check-changes')
   assert(!options.length || (checkChanges && options.length===1),'未知 build 参数')
   assert(check!=='--check-changes','--check-changes 前需提供可信测试驱动')
-  const {title,rounds}=json(script)
+  const story=json(script),storyHash=storyId(story)
+  const {title,rounds}=story
   assert(typeof title==='string' && title.trim() && Array.isArray(rounds) && rounds.length>=2)
   const names=new Set()
   for(const [i,r] of rounds.entries()) {
@@ -65,7 +87,7 @@ function build([source,script,out,check,...options],previewFile) {
     const last=!rounds.slice(i+1).some(next=>!skipped.has(next.issue))
     const shouldTest=phase==='复现'||phase==='修复'||last||(checkChanges&&changed)
     const test=check && shouldTest ? [process.execPath,path.resolve(check)] : []
-    fs.writeFileSync(path.join(out,'next.json'),JSON.stringify({type,question,process:r.process,summary,answer,note,author,issue,phase,test,expectFailure,onPass}))
+    fs.writeFileSync(path.join(out,'next.json'),JSON.stringify({type,question,process:r.process,summary,answer,note,author,issue,phase,test,expectFailure,onPass,storyHash,sourceRound:i+1}))
     engine(out,'save')
     const key='R'+String(++saved).padStart(2,'0')
     const actual=json(path.join(out,'rounds',key,'record.json'))
@@ -119,6 +141,7 @@ else if(action==='audit'){
   console.log(JSON.stringify({rounds:rows.length,findings},null,2))
 }
 else if(action==='build') build(args)
+else if(action==='revise') revise(...args)
 else if(action==='preview') preview(...args)
 else if(action==='review') review(args[0])
 else if(action==='verify') console.log(engine(args[0],'verify'))

@@ -19,9 +19,9 @@ table{border-collapse:collapse;width:100%;font-size:14px;min-width:840px}td,th{p
 footer{margin-top:20px;color:#607084;font-size:13px;white-space:pre-wrap}#search{max-width:100%}
 @media(max-width:760px){.layout{display:block}aside{display:flex;max-height:none;margin-bottom:10px}aside button{min-width:210px}section{padding:16px}.push{margin-left:0}header small{width:100%}h1{font-size:20px}}
 </style>
-<header><strong>◫ Replay</strong><small>模拟开发回放　/　离线审阅</small><button class="push" id="chat">导出对话 ↓</button><button id="table">导出讲解表 ↓</button><button id="save">另存审阅页 ↓</button></header>
+<header><strong>◫ Replay</strong><small>模拟开发回放　/　离线审阅</small><button class="push" id="chat">导出对话 ↓</button><button id="table">导出讲解表 ↓</button><button id="revisions" disabled>导出校订 ↓</button><button id="save">另存审阅页 ↓</button></header>
 <main><div class="bar"><h1 id="title"></h1><small id="count"></small></div>
-<nav><button id="detail">逐轮回放</button><button id="questions">只读用户发言</button><button id="all">讲解总表</button><button id="proof">验证记录</button><input class="push" id="search" placeholder="搜索发言、文件、问题或断言" size="28"></nav>
+<nav><button id="detail">逐轮回放</button><button id="practice">逐轮练习</button><button id="questions">只读用户发言</button><button id="all">讲解总表</button><button id="proof">验证记录</button><input class="push" id="search" placeholder="搜索发言、文件、问题或断言" size="28"></nav>
 <div id="view"></div><footer id="audit"></footer></main>
 <script id="data" type="application/json">/*DATA*/</script>
 <script>
@@ -46,10 +46,31 @@ function hint(r) {
 $('title').textContent=data.title
 $('count').textContent=rows.length+' 轮 · '+rows.filter(r=>r.files.length).length+' 次代码变更'
 $('audit').textContent=(data.portable?'单文件预览 · 包含补丁和测试记录，未保留源码目录。\n':'')+data.audit.trim().replaceAll('\n\n','　/　')+'\n问答与贡献归属为模拟。校订仅保存在本页，离开前请另存审阅页。'
+const modes=['detail','practice','questions','all','proof']
+function practice(reveal=false){
+  const r=rows[index]
+  const observed=rows[index-1]?.result?.observation
+  const evidence=observed?'<label>上轮最后一行输出</label><pre>'+esc(observed)+'</pre>':''
+  const own=r.author==='用户'&&r.patch?'<details><summary>本轮用户提交</summary><pre>'+esc(r.patch)+'</pre></details>':''
+  const answer='<label>答复</label><p>'+esc(r.answer)+'</p><p class="note">'+esc(r.note)+'</p>'+
+    (r.result?'<details><summary>本轮测试 · '+status(r)+'</summary><pre>'+esc(log(r))+'</pre></details>':'')
+  $('view').innerHTML='<section><b>'+esc(r.key)+' / '+rows.length+'</b>'+evidence+'<p class="question">'+esc(r.question)+'</p>'+own+
+    (reveal?answer:'')+'<div class="bar"><button id="back">上一轮</button><button class="primary" id="advance">'+
+    (!reveal?'揭晓答复':index+1===rows.length?'查看总表':'下一轮')+'</button></div></section>'
+  $('back').disabled=index===0
+  $('back').onclick=()=>{index--;practice()}
+  $('advance').onclick=()=>{
+    if(!reveal)return practice(true)
+    if(index===rows.length-1){mode='all';render();return}
+    index++;practice()
+  }
+}
 function render(){
+  for(const m of modes)$(m).classList.toggle('on',mode===m)
+  $('search').hidden=$('audit').hidden=mode==='practice'
+  if(mode==='practice')return practice()
   const q=$('search').value.trim().toLowerCase()
   const ids=rows.flatMap((r,i)=>[r.key,r.type,r.question,r.answer,change(r),issue(r),r.note,r.result?.detail,r.result?.observation].join(' ').toLowerCase().includes(q)?[i]:[])
-  for(const m of ['detail','questions','all','proof'])$(m).classList.toggle('on',mode===m)
   if(!ids.length){$('view').textContent='没有匹配轮次，试试其他关键词。';return}
   if(!ids.includes(index))index=ids[0]
   const link=i=>'<button data-i="'+i+'">'+esc(rows[i].key)+'</button>'
@@ -96,18 +117,38 @@ function render(){
   for(const b of document.querySelectorAll('[data-i]'))b.onclick=()=>go(+b.dataset.i)
 }
 function go(i){index=i;mode='detail';render()}
+function revisions(){
+  return rows.filter(r=>r.edited&&Object.keys(r.edited).length).map(r=>({
+    sourceRound:r.sourceRound,storyHash:r.storyHash,onPass:r.phase==='未复现',fields:r.edited
+  }))
+}
+function updateExport(){
+  const linked=rows.every(r=>r.storyHash&&r.sourceRound)
+  $('revisions').hidden=!linked
+  $('revisions').disabled=!revisions().length
+}
+$('revisions').onclick=()=>download('revisions.json',JSON.stringify(revisions(),null,2))
+updateExport()
 function edit(r){
   const fields={question:'用户发言',answer:'完整答复',summary:'讲解表摘要',note:'讲解提示'}
   $('body').innerHTML='<form>'+Object.entries(fields).map(([k,v])=>'<label>'+v+'<textarea required name="'+k+'" rows="'+(k==='answer'?5:2)+'">'+esc(r[k])+'</textarea></label>').join('')+'<button class="primary">应用校订</button> <button type="button" id="cancel">取消</button></form>'
   const controls=document.querySelectorAll('nav button,#edit,#prev,#next,#search,[data-i],header button')
   for(const b of controls)b.disabled=true
-  function done(){for(const b of controls)b.disabled=false;render()}
+  function done(){for(const b of controls)b.disabled=false;updateExport();render()}
   $('cancel').onclick=done
   document.querySelector('form').onsubmit=e=>{
     e.preventDefault()
     const values=Object.fromEntries(new FormData(e.target))
     if(Object.values(values).some(x=>!x.trim()))return alert('内容不能为空')
-    Object.assign(r,values);delete r.review;dirty=true;$('save').textContent='另存校订版 ↓';done()
+    for(const [k,v] of Object.entries(values)){
+      if(v===r[k].replace(/\r\n/g,'\n'))continue
+      r.edited??={}
+      r.edited[k]=r[k]=v
+      delete r.review
+      dirty=true
+    }
+    if(dirty)$('save').textContent='另存校订版 ↓'
+    done()
   }
 }
 function download(name,text){
@@ -130,7 +171,7 @@ $('save').onclick=()=>{
   dirty=false
 }
 window.onbeforeunload=e=>{if(dirty){e.preventDefault();e.returnValue=true}}
-for(const m of ['detail','questions','all','proof'])$(m).onclick=()=>{mode=m;render()}
+for(const m of modes)$(m).onclick=()=>{mode=m;render()}
 $('search').oninput=render
 render()
 </script></html>
