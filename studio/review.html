@@ -36,12 +36,13 @@ const issue=r=>[r.issue,r.phase].filter(Boolean).join(' ')
 function hint(r) {
   if(!r.files.length && /我(刚才|刚刚|刚|已经)?(修改了|改了|加了|删了|写了)/.test(r.question))return '用户提到修改，本轮没有对应补丁，请核对上一版。'
   if(!r.result && /已通过测试|测试通过|已复测|我重跑了/.test(r.answer))return '答复提到已验证，本轮没有执行记录。'
+  if(!r.result && /(?:重跑|重新运行|运行了|执行了).{0,16}(?:测试|用例|驱动|脚本|检查)/.test(r.process))return '工作过程提到运行检查，本轮没有执行记录。'
   if(r.result?.code && /全部通过|都通过了/.test(r.answer))return '执行结果与通过声明可能不符。'
   if(r.result?.changedFailure)return '上次与本次的失败证据不同，请比较对应断言。'
   if(rows.filter(x=>x.question.trim()===r.question.trim()).length>1)return '重复发言，检查上下文'
   if(/^(请|帮我|请帮我)?(继续|下一步|修复一下|修好了吗|优化一下|再试一次|完善一下|还有吗)[？。?!！]*$/.test(r.question.trim()))return '可补充具体卡点'
   if(/首先.*其次.*最后|全面系统|详细阐述|请你扮演/.test(r.question))return '检查是否像任务指令'
-  return ''
+  return esc(r.sizeHint||'')
 }
 $('title').textContent=data.title
 $('count').textContent=rows.length+' 轮 · '+rows.filter(r=>r.files.length).length+' 次代码变更'

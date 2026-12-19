@@ -6,6 +6,16 @@ import os from 'node:os'
 import {spawnSync} from 'node:child_process'
 import {writingPlan,chooser} from '../project-replay/scripts/voices.mjs'
 import {prompt,validate,generate} from '../studio/story.mjs'
+import {measure} from '../studio/benchmark.mjs'
+
+test('按补丁块统计增删，排除文件头并提示大轮次中的函数',()=>{
+  const patch='diff --git a/x b/x\n--- a/x\n+++ b/x\n@@ -1 +1,149 @@\n-old\n+func (c *C) Step() {}\n'+'+x\n'.repeat(148)
+  const result=measure({key:'R02',patch})
+  assert.equal(result.added,149)
+  assert.equal(result.removed,1)
+  assert.match(result.hint,/Step/)
+  assert.equal(measure({patch:'--- a/x\n+++ b/x\n'}).added,0)
+})
 
 function temp(t){
   const dir=fs.mkdtempSync(path.join(os.tmpdir(),'studio-'))
@@ -56,6 +66,14 @@ test('七轮示例保留失败、修复与只读版本',t=>{
   assert.equal(get(6).result.code,0)
   assert.equal(get(7).result.code,0)
   assert.equal(cli('review',out).status,0)
+  const report=cli('bench',out)
+  assert.equal(report.status,0,report.stderr)
+  const [metrics]=JSON.parse(report.stdout)
+  assert.equal(metrics.verified,true)
+  assert.equal(metrics.reproduced,1)
+  assert.equal(metrics.fixed,1)
+  assert.equal(metrics.changes,3)
+  assert.equal(metrics.checkedChanges,1)
   assert.match(fs.readFileSync(out+'/review.html','utf8'),/ERROR/)
 })
 test('逐次检查只在有改动、复现或验收时运行指定驱动',t=>{

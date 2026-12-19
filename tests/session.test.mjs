@@ -70,6 +70,7 @@ test('即使评审放行，失败轮宣称全部通过仍会被拦截并回退',
   assert.equal(result.rows[0].review.fallback,true)
   assert.equal(result.rows[0].review.retries.length,2)
   assert.equal(inspect({...row,result:null,answer:'测试通过'}).length,1)
+  assert.equal(inspect({...row,result:null,process:'重跑整套离线用例。'}).length,1)
 })
 
 test('离线构造失败变体，排除等价改动与不相关的失败，原文件保持不变',()=>{

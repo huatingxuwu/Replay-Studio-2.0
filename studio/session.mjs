@@ -32,6 +32,7 @@ export function inspect(row,previous=[]){
   const flags=[]
   if(previous.some(x=>x.question.trim()===row.question.trim()))flags.push('发言与已有轮次完全相同')
   if(!row.result && /测试通过|已复测|我重跑了|实测成功/.test(row.answer))flags.push('声称已测试但本轮没有执行记录')
+  if(!row.result && /(?:重跑|重新运行|运行了|执行了).{0,16}(?:测试|用例|驱动|脚本|检查)/.test(row.process))flags.push('工作过程提到运行检查，本轮没有执行记录')
   if(row.result?.code && /全部通过|都通过了|问题已解决/.test(row.answer))flags.push('失败记录与答复冲突')
   if(!row.files.length && /我(?:刚才|刚|已经)?(?:修改了|改了|加了|删了|写了)/.test(row.question))flags.push('发言提到修改，本轮没有对应补丁')
   if(row.result?.changedFailure)flags.push('相邻两轮失败依据不同，核对是否出现新的失败')

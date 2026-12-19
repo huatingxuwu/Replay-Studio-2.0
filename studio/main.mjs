@@ -7,9 +7,10 @@ import {createHash} from 'node:crypto'
 import assert from 'node:assert/strict'
 import {validate,prompt,generate} from './story.mjs'
 import {nextTurn} from './turn.mjs'
-import {records,inspect,session} from './session.mjs'
+import {records,session} from './session.mjs'
 import {aggregate} from './behavior.mjs'
 import {probe} from './probe.mjs'
+import {measure,benchmark} from './benchmark.mjs'
 
 const cli=fileURLToPath(new URL('../project-replay/scripts/replay.mjs',import.meta.url))
 const read=file=>fs.readFileSync(file,'utf8').replace(/^\uFEFF/,'')
@@ -111,6 +112,7 @@ function preview(source,script,dest,check,...options) {
 
 function review(out,rows=records(out),dest='review.html',portable=false,audit=engine(out,'status','--read-only')) {
   assert(rows.length,'暂无已保存轮次')
+  for(const row of rows)row.sizeHint=measure(row).hint
   const data={title:read(path.join(out,'plan.md')).split('\n')[0].replace(/^#\s*/,''),rows,audit,portable}
   const html=read(new URL('review.html',import.meta.url)).replace('/*DATA*/',()=>JSON.stringify(data).replaceAll('<','\\u003c'))
   const file=path.resolve(out,dest)
@@ -137,12 +139,20 @@ else if(action==='session'){
 }
 else if(action==='audit'){
   const rows=records(args[0])
-  const findings=rows.flatMap((row,i)=>inspect(row,rows.slice(0,i)).map(message=>({round:row.key,message})))
-  console.log(JSON.stringify({rounds:rows.length,findings},null,2))
+  const {rounds,findings,split}=benchmark(rows)
+  console.log(JSON.stringify({rounds,findings,split},null,2))
+}
+else if(action==='bench'){
+  assert(args.length,'请指定至少一个回放目录')
+  const reports=args.map(dir=>{
+    const audit=engine(dir,'verify')
+    return {dir,verified:!audit.startsWith('验收未通过'),...benchmark(records(dir))}
+  })
+  console.log(JSON.stringify(reports,null,2))
 }
 else if(action==='build') build(args)
 else if(action==='revise') revise(...args)
 else if(action==='preview') preview(...args)
 else if(action==='review') review(args[0])
 else if(action==='verify') console.log(engine(args[0],'verify'))
-else console.log('npm run demo\nnpm start -- prepare 源码目录 prompt.txt "学习目标" [整数种子]\nnpm start -- generate prompt.txt 本地模型名 story.json\nnpm start -- preview 源码目录 story.json 新文件.html [可信测试驱动.cjs [--check-changes]]\nnpm start -- build 源码目录 story.json 新目录 [可信测试驱动.cjs [--check-changes]]\nnpm start -- turn 回放目录 user|assistant 输入文本 输出文件 [本地模型名]\nnpm start -- review 已有回放目录\nnpm start -- audit 回放目录\nnpm start -- session 回放目录 角色配置.json 输出.json\nnpm start -- probe 源码目录 驱动.cjs 候选.json 结果.json\nnpm start -- stats DevGPT快照.json')
+else console.log('npm run demo\nnpm start -- prepare 源码目录 prompt.txt "学习目标" [整数种子]\nnpm start -- generate prompt.txt 本地模型名 story.json\nnpm start -- preview 源码目录 story.json 新文件.html [可信测试驱动.cjs [--check-changes]]\nnpm start -- build 源码目录 story.json 新目录 [可信测试驱动.cjs [--check-changes]]\nnpm start -- turn 回放目录 user|assistant 输入文本 输出文件 [本地模型名]\nnpm start -- verify 回放目录\nnpm start -- bench 回放目录 [其他目录...]\nnpm start -- revise 原剧本.json revisions.json 新剧本.json\nnpm start -- review 已有回放目录\nnpm start -- audit 回放目录\nnpm start -- session 回放目录 角色配置.json 输出.json\nnpm start -- probe 源码目录 驱动.cjs 候选.json 结果.json\nnpm start -- stats DevGPT快照.json')
