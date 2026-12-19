@@ -1,0 +1,23 @@
+[
+  {
+    "name":"忽略 Windows 行尾",
+    "file":"lines.cjs",
+    "from":".split(/\\r?\\n/)",
+    "to":".split('\\n')",
+    "expectFailure":"\"actual\":[\"ERROR\",\"ERROR\\r\"]"
+  },
+  {
+    "name":"漏掉无换行的最后一条",
+    "file":"lines.cjs",
+    "from":"if (rest) yield rest",
+    "to":"",
+    "expectFailure":"\"expected\":[\"a\",\"\",\"b\"]"
+  },
+  {
+    "name":"等价条件对照",
+    "file":"lines.cjs",
+    "from":"if (rest) yield rest",
+    "to":"if (rest.length > 0) yield rest",
+    "expectFailure":"AssertionError"
+  }
+]
