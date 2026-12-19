@@ -1,4 +1,4 @@
-# Project Replay Studio 3.5
+# Project Replay Studio 3.6
 
 把完成的项目拆成可逐轮查看的开发练习。每一轮都能对照用户提问、AI 答复、源码变化和测试输出，适合课堂演示、代码讲解和调试练习。
 
@@ -23,6 +23,7 @@ npm run demo
 | 目标 | 入口 |
 | --- | --- |
 | 体验完整示例 | `npm run demo` |
+| 为成品安排讲解顺序 | 安装可选解析器，运行 `npm start -- plan examples/source` |
 | 核验一次完整回放 | `npm start -- verify demo-output` |
 | 对比多个回放 | `npm start -- bench demo-output demo-output-2` |
 | 只保留一个离线审阅页 | `npm start -- preview examples/source examples/story.json lesson.html examples/check.cjs` |
@@ -31,6 +32,24 @@ npm run demo
 | 了解各轮提问的设计思路 | [对话写作规范](project-replay/dialogue.md) |
 
 > 问答和角色分工属于教学模拟。只有实际运行的命令才有测试输出。需要原始开发记录时，请另存真实对话和提交历史。
+
+### 3.6 从函数依赖规划回放
+
+可选的 Tree-sitter 解析器在本机读取语法树，不执行待分析的程序。首次使用时在 Studio 根目录安装锁定的依赖。以下示例使用新文件名，已有文件不会被覆盖。
+
+```sh
+npm ci --include=optional --ignore-scripts
+npm start -- plan examples/source route.json
+npm start -- prepare examples/source prompt.txt "讲清跨块分行的边界" 42
+npm start -- review demo-output 路线.html
+```
+
+- `plan` 省略输出文件名时将 JSON 打印到终端。每项的 `id` 标识一组函数，`needs` 列出直接依赖的编号，`members` 给出相对路径和起止行。互相递归的函数一起列出。`stage` 是建议的讲解分组，优先考虑同文件和约 120 行的规模。分组可以调整，不能据此推断中间版本已经能运行。
+- `prepare` 自动把路线摘要加入规划提示，最多约 4,000 个字符。已有剧本和逐轮角色提示保持不变。
+- `build`、`preview` 和 `review` 生成的审阅页增加「依赖路线」。输入函数名或文件名，沿依赖或调用方浏览。点击「首次识别于」回到首次出现同文件、同限定名定义的归档轮次。这个时间点可能只有函数骨架。重命名、移动文件和无法解析的中间版本会影响定位。
+- `review` 的第二个参数是回放目录内的新 HTML 文件名。省略时仍更新默认的 review.html。已生成的页面可离线浏览，不需要再安装解析器。
+
+支持 Python、Go、JavaScript 和 TypeScript 的常见直接调用，包含部分静态导入、方法和函数变量。动态分派、回调、包重导出和复杂类型推断可能漏掉或误连。仅分析预先筛选的 UTF-8 文本目录，总大小上限 120,000 字节。无法解析的文件列入 `skipped`，不支持的扩展名直接忽略。未安装可选依赖时，原有流程仍可用，显式运行 `plan` 会提示安装。
 
 ### 3.5 校订和练习
 

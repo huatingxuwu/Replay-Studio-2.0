@@ -21,7 +21,7 @@ footer{margin-top:20px;color:#607084;font-size:13px;white-space:pre-wrap}#search
 </style>
 <header><strong>◫ Replay</strong><small>模拟开发回放　/　离线审阅</small><button class="push" id="chat">导出对话 ↓</button><button id="table">导出讲解表 ↓</button><button id="revisions" disabled>导出校订 ↓</button><button id="save">另存审阅页 ↓</button></header>
 <main><div class="bar"><h1 id="title"></h1><small id="count"></small></div>
-<nav><button id="detail">逐轮回放</button><button id="practice">逐轮练习</button><button id="questions">只读用户发言</button><button id="all">讲解总表</button><button id="proof">验证记录</button><input class="push" id="search" placeholder="搜索发言、文件、问题或断言" size="28"></nav>
+<nav><button id="detail">逐轮回放</button><button id="practice">逐轮练习</button><button id="questions">只读用户发言</button><button id="all">讲解总表</button><button id="proof">验证记录</button><button id="route">依赖路线</button><input class="push" id="search" placeholder="搜索发言、文件、问题或断言" size="28"></nav>
 <div id="view"></div><footer id="audit"></footer></main>
 <script id="data" type="application/json">/*DATA*/</script>
 <script>
@@ -47,7 +47,42 @@ function hint(r) {
 $('title').textContent=data.title
 $('count').textContent=rows.length+' 轮 · '+rows.filter(r=>r.files.length).length+' 次代码变更'
 $('audit').textContent=(data.portable?'单文件预览 · 包含补丁和测试记录，未保留源码目录。\n':'')+data.audit.trim().replaceAll('\n\n','　/　')+'\n问答与贡献归属为模拟。校订仅保存在本页，离开前请另存审阅页。'
-const modes=['detail','practice','questions','all','proof']
+const modes=['detail','practice','questions','all','proof','route']
+const steps=data.route?.steps||[]
+$('route').hidden=!steps.length&&!data.route?.skipped.length
+let selected=1
+function route(){
+  const q=$('search').value.trim().toLowerCase()
+  const name=s=>s.members.map(m=>m.name).join('、')
+  const hits=steps.filter(s=>s.members.some(m=>(m.name+' '+m.file).toLowerCase().includes(q)))
+  const exact=s=>s.members.some(m=>m.name.toLowerCase()===q)
+  if(q)hits.sort((a,b)=>Number(exact(b))-Number(exact(a)))
+  const active=hits.find(s=>s.id===selected)||hits[0]
+  const skipped=data.route.skipped
+  const note='<p class="muted">根据成品源码推断的讲解顺序，组号与回放轮号独立。只列出能识别的直接调用。'+
+    (skipped.length?' 解析失败，已跳过 '+esc(skipped.join('、')):'')+'</p>'
+  if(!active){$('view').innerHTML=note+'没有匹配的函数。';return}
+  selected=active.id
+  const menu=hits.map(s=>'<button data-step="'+s.id+'" class="'+(s===active?'active':'')+'"><small>组 '+s.stage+' · #'+s.id+
+    '</small><span>'+esc(name(s))+'</span></button>').join('')
+  const links=list=>list.map(s=>'<button data-step="'+s.id+'">#'+s.id+' '+esc(name(s))+'</button>').join(' ')||'未识别到'
+  const locations=active.members.map(m=>'<p><b>'+esc(m.name)+'</b><br><small>'+esc(m.file)+' · L'+m.line+'–'+m.end+'</small> '+
+    (m.first?'<button data-first="'+esc(m.first)+'">首次识别于 '+esc(m.first)+' →</button>':'')+'</p>').join('')
+  $('view').innerHTML=note+'<div class="layout"><aside>'+menu+'</aside><section><label>建议组 '+active.stage+
+    (active.recursive?' · 递归调用，合并讲解':'')+'</label>'+locations+'<label>先看这些依赖</label>'+
+    links(active.needs.map(id=>steps[id-1]))+'<label>哪些函数调用了它</label>'+
+    links(steps.filter(s=>s.needs.includes(active.id)))+'</section></div>'
+  for(const b of document.querySelectorAll('[data-first]'))b.onclick=()=>{
+    $('search').value=''
+    go(rows.findIndex(r=>r.key===b.dataset.first))
+  }
+  for(const b of document.querySelectorAll('[data-step]'))b.onclick=()=>{
+    selected=Number(b.dataset.step)
+    if(!hits.some(s=>s.id===selected))$('search').value=''
+    route()
+    document.querySelector('aside .active')?.scrollIntoView({block:'nearest'})
+  }
+}
 function practice(reveal=false){
   const r=rows[index]
   const observed=rows[index-1]?.result?.observation
@@ -69,6 +104,8 @@ function practice(reveal=false){
 function render(){
   for(const m of modes)$(m).classList.toggle('on',mode===m)
   $('search').hidden=$('audit').hidden=mode==='practice'
+  $('search').placeholder=mode==='route'?'搜索函数或文件':'搜索发言、文件、问题或断言'
+  if(mode==='route')return route()
   if(mode==='practice')return practice()
   const q=$('search').value.trim().toLowerCase()
   const ids=rows.flatMap((r,i)=>[r.key,r.type,r.question,r.answer,change(r),issue(r),r.note,r.result?.detail,r.result?.observation].join(' ').toLowerCase().includes(q)?[i]:[])
@@ -172,7 +209,11 @@ $('save').onclick=()=>{
   dirty=false
 }
 window.onbeforeunload=e=>{if(dirty){e.preventDefault();e.returnValue=true}}
-for(const m of modes)$(m).onclick=()=>{mode=m;render()}
-$('search').oninput=render
+for(const m of modes)$(m).onclick=()=>{
+  if(m!==mode&&(m==='route'||mode==='route'))$('search').value=''
+  mode=m
+  render()
+}
+$('search').oninput=()=>{if(mode==='route')selected=0;render()}
 render()
 </script></html>
