@@ -74,6 +74,8 @@ function save(history) {
     assert(typeof r[key]==='string' && r[key].trim(),'缺少 '+key)
   assert(Array.isArray(r.test) && r.test.every(s=>typeof s==='string'))
   r.files = changes(prev,'work')
+  r.author ??= r.files.length ? 'AI' : '无'
+  assert((r.files.length ? ['用户','AI','共同'] : ['无']).includes(r.author),'代码贡献与变更不一致')
   if(n===1) assert(r.type==='计划' && !r.files.length && !r.test.length,'第一轮只能计划')
   assert(Boolean(r.issue)===Boolean(r.phase),'issue 与 phase 应同时填写')
   const past = history.filter(x=>x.issue===r.issue)
@@ -113,10 +115,10 @@ function render(history) {
     const result = r.result ? '退出码 '+r.result.code : '未运行'
     if(r.issue) issues.set(r.issue,r.phase)
     chat += '\n## '+key+'\n\n> '+r.question.replaceAll('\n','\n> ')+'\n\n<details><summary>工作过程 · '+r.type+'</summary>\n\n'+r.process+'\n\n'
-    if(r.files.length) chat += '[完整补丁]('+root+'/changes.patch)\n\n'+block(fs.readFileSync(root+'/changes.patch','utf8'))+'\n\n'
+    if(r.files.length) chat += '模拟代码贡献 · '+r.author+'\n\n[完整补丁]('+root+'/changes.patch)\n\n'+block(fs.readFileSync(root+'/changes.patch','utf8'))+'\n\n'
     if(r.result) chat += '运行于本轮源码临时副本 · '+result+'\n\n'+block(JSON.stringify(r.test)+'\n'+r.result.output)+'\n\n'
     chat += '</details>\n\n'+r.answer+'\n'
-    table += '|'+['['+key+'](01-dialogue.md#'+key.toLowerCase()+')',r.type,r.question,r.files.join('\n')||'无',r.summary,r.note,[r.issue,r.phase].filter(Boolean).join(' '),result,'[源码]('+root+'/src/)'].map(cell).join('|')+'|\n'
+    table += '|'+['['+key+'](01-dialogue.md#'+key.toLowerCase()+')',r.type,r.question,r.files.length ? r.author+' · '+r.files.join('\n'):'无',r.summary,r.note,[r.issue,r.phase].filter(Boolean).join(' '),result,'[源码]('+root+'/src/)'].map(cell).join('|')+'|\n'
   })
   const delta = changes('baseline',version(history.length))
   const open = [...issues].filter(([,v])=>v!=='修复')
