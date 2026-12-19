@@ -1,0 +1,39 @@
+{
+  "url": "https://media.githubusercontent.com/media/NAIST-SE/DevGPT/main/snapshot_20231012/20231012_230826_commit_sharings.json",
+  "sessions": 668,
+  "multi": 155,
+  "prompts": 1504,
+  "pairs": 836,
+  "first": {
+    "other": 43,
+    "snippet": 581,
+    "question": 24,
+    "diagnostic": 20
+  },
+  "transitions": {
+    "snippet": {
+      "diagnostic": 14,
+      "question": 29,
+      "other": 95,
+      "snippet": 23
+    },
+    "diagnostic": {
+      "diagnostic": 14,
+      "snippet": 3,
+      "question": 4,
+      "other": 15
+    },
+    "question": {
+      "other": 98,
+      "snippet": 12,
+      "question": 102,
+      "diagnostic": 5
+    },
+    "other": {
+      "other": 288,
+      "question": 96,
+      "snippet": 25,
+      "diagnostic": 13
+    }
+  }
+}

@@ -4,12 +4,16 @@ import {randomInt} from 'node:crypto'
 export function chooser(seed=randomInt(0x100000000)){
   let state=Number(seed)
   if(!Number.isInteger(state)||state<0||state>0xffffffff) throw Error('种子应为 0 到 4294967295 的整数')
+  function unit(){
+    state=(Math.imul(1664525,state)+1013904223)>>>0
+    return state/0x100000000
+  }
   return {
+    unit,
     seed: state,
     pick(options){
       if(!options.length) throw Error('缺少可用候选')
-      state=(Math.imul(1664525,state)+1013904223)>>>0
-      return options[Math.floor(state/0x100000000*options.length)]
+      return options[Math.floor(unit()*options.length)]
     }
   }
 }
