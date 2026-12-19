@@ -1,4 +1,4 @@
-# Project Replay Studio 3.0
+# Project Replay Studio 3.1
 
 把完成的项目拆成可逐轮查看的开发练习。每一轮都能对照用户提问、AI 答复、源码变化和测试输出，适合课堂演示、代码讲解和调试练习。
 
@@ -30,6 +30,26 @@ npm run demo
 > 问答和角色分工属于教学模拟。只有实际运行的命令才有测试输出。需要原始开发记录时，请另存真实对话和提交历史。
 
 ## 制作自己的案例
+
+### 3.1 新增的三个入口
+
+先运行 `npm run demo`，下面用首次生成的 demo-output 目录举例。若终端提示目录名不同，请替换为实际路径。
+
+```powershell
+npm start -- audit demo-output
+npm start -- probe examples/source examples/check.cjs examples/variants.json candidates.json
+npm start -- session demo-output examples/profile.json edited.json
+```
+
+**audit** 离线列出重复发言、缺少测试依据、结果与答复冲突、补丁缺失和相邻失败证据变化。提示需人工判断。
+
+**probe** 在临时副本中对每个候选做一次精确的文本替换。它先验证原版，保留同时命中目标文本和断言失败的变体，最后复测原版。可将选中的 write 放到对应轮次，expectFailure 放到复现轮。当前仅支持已审阅的 Node 测试驱动和 UTF-8 文本。候选会改变被执行的代码，务必先审阅源码、替换内容和驱动，临时目录没有权限隔离。
+
+**session** 用本机 Ollama 重写已有回放的模拟问答。先在 [角色配置](examples/profile.json) 中填入三个已安装的模型名，可共用一个模型。每轮分别请求用户、助手和评审。用户看到固定背景、当前原问题、最近六轮对话和自己当轮提交的补丁。助手与评审另看本轮补丁前 24,000 个字符及检查摘要。评审退回或硬性检查失败时重写一次，再失败保留原文。模型连接中断或 JSON 格式错误会停止。每轮调用 3 至 6 次，运行前检查材料是否适合交给所选模型。
+
+输出 edited.json 和 edited.json.html。打开后者看单轮评审依据、重写和回退情况，或导出两份 Markdown。该模式保留已有快照、顺序及测试结果，不会自动执行模型编写的代码。种子固定候选方向的抽样，不保证模型输出逐字相同。
+
+profile 可选 student 或 developer。[数据与局限](docs/行为数据.md) 说明两种模式如何抽取提示。原始对话没有随项目分发。
 
 ### 1. 准备
 
