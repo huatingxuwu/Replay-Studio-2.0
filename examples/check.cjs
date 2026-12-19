@@ -2,7 +2,10 @@ const assert = require('node:assert/strict')
 const lines = require(process.cwd() + '/lines.cjs')
 for (const [chunks, expected] of [
   [['a\nb\n'], ['a','b']],
-  [['ab','c\n','d'], ['abc','d']],
+  [['ER','ROR\n'], ['ERROR']],
+  [['a\n\nb'], ['a','','b']],
+  [['ERROR\nERROR\r\n'], ['ERROR','ERROR']],
+  [[' ERROR\nERROR\r\n'], [' ERROR','ERROR']],
   [['a\r','\nb\n'], ['a','b']],
   [['\n','\n'], ['','']],
   [[], []],

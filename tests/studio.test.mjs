@@ -49,6 +49,8 @@ test('七轮示例保留失败、修复与只读版本',t=>{
   assert.equal(get(2).author,'用户')
   assert.deepEqual(get(3).files,[])
   assert.match(get(5).result.output,/AssertionError/)
+  assert(get(5).result.output.includes(JSON.stringify({actual:['ERROR','ERROR\r']}).slice(1,-1)))
+  assert(get(6).result.output.includes(JSON.stringify({chunks:[' ERROR\nERROR\r\n'],actual:[' ERROR','ERROR'],expected:[' ERROR','ERROR']})))
   assert.equal(get(6).result.code,0)
   assert.equal(get(7).result.code,0)
   assert.equal(cli('review',out).status,0)
