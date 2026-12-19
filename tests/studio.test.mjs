@@ -81,6 +81,25 @@ test('没有测试驱动时只写源码并安全嵌入对话',t=>{
   assert(!fs.readFileSync(dir+'/out/review.html','utf8').includes(story.rounds[1].question))
 })
 
+test('单文件预览保留证据，成功和失败都清理临时版本，不覆盖原文件',t=>{
+  const dir=temp(t),dest=path.join(dir,'预览.html')
+  const run=(...args)=>spawnSync(process.execPath,['studio/main.mjs','preview','examples/source',
+    'examples/story.json',dest,...args],{encoding:'utf8',env:{...process.env,TMPDIR:dir,TEMP:dir,TMP:dir}})
+  assert.notEqual(run('--check-changes').status,0)
+  assert.deepEqual(fs.readdirSync(dir),[])
+  const result=run('examples/check.cjs','--check-changes')
+  assert.equal(result.status,0,result.stderr)
+  assert.deepEqual(fs.readdirSync(dir),['预览.html'])
+  const html=fs.readFileSync(dest,'utf8')
+  const data=JSON.parse(html.match(/<script id="data"[^>]*>(.*?)<\/script>/s)[1])
+  assert.equal(data.portable,true)
+  assert.equal(data.rows.length,7)
+  assert(data.rows[1].patch && data.rows[1].result)
+  assert.equal(data.rows[5].result.code,0)
+  assert.notEqual(run().status,0)
+  assert.equal(fs.readFileSync(dest,'utf8'),html)
+})
+
 test('固定种子可重放，切换种子只改变候选方向',()=>{
   assert.equal(prompt('examples/source','日志',42),prompt('examples/source','日志','42'))
   assert.notEqual(writingPlan(42),writingPlan(2026))

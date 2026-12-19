@@ -45,7 +45,7 @@ function hint(r) {
 }
 $('title').textContent=data.title
 $('count').textContent=rows.length+' 轮 · '+rows.filter(r=>r.files.length).length+' 次代码变更'
-$('audit').textContent=data.audit.trim().replaceAll('\n\n','　/　')+'\n问答与贡献归属为模拟。校订仅保存在本页，离开前请另存审阅页。'
+$('audit').textContent=(data.portable?'单文件预览 · 包含补丁和测试记录，未保留源码目录。\n':'')+data.audit.trim().replaceAll('\n\n','　/　')+'\n问答与贡献归属为模拟。校订仅保存在本页，离开前请另存审阅页。'
 function render(){
   const q=$('search').value.trim().toLowerCase()
   const ids=rows.flatMap((r,i)=>[r.key,r.type,r.question,r.answer,change(r),issue(r),r.note,r.result?.detail,r.result?.observation].join(' ').toLowerCase().includes(q)?[i]:[])
@@ -120,7 +120,7 @@ const code=s=>{
   return fence+'\n'+s+'\n'+fence+'\n'
 }
 $('chat').onclick=()=>download('01-dialogue.md','# 模拟开发回放 · '+data.title+'\n\n问答和代码贡献为模拟，测试输出来自回放。\n'+rows.map(r=>'\n## '+r.key+'\n\n> '+r.question.replaceAll('\n','\n> ')+'\n\n<details><summary>'+r.type+' · '+change(r)+' · '+status(r)+'</summary>\n\n'+r.process+'\n\n'+(r.patch?code(r.patch):'')+(r.result?code(log(r)):'')+'\n</details>\n\n'+r.answer+'\n').join(''))
-$('table').onclick=()=>download('02-rounds.md','# 模拟开发回放 · '+data.title+'\n\n|轮次|类型|提问|修改|摘要|讲解点|问题|测试|源码|\n|---|---|---|---|---|---|---|---|---|\n'+rows.map(r=>'|'+['['+r.key+'](01-dialogue.md#'+r.key.toLowerCase()+')',r.type,r.question,change(r),r.summary,r.note,issue(r),status(r),'[源码](rounds/'+r.key+'/src/)'].map(s=>s.replaceAll('|','\\|').replaceAll('\n','<br>')).join('|')+'|').join('\n')+'\n\n'+data.audit)
+$('table').onclick=()=>download('02-rounds.md','# 模拟开发回放 · '+data.title+'\n\n|轮次|类型|提问|修改|摘要|讲解点|问题|测试|源码|\n|---|---|---|---|---|---|---|---|---|\n'+rows.map(r=>'|'+['['+r.key+'](01-dialogue.md#'+r.key.toLowerCase()+')',r.type,r.question,change(r),r.summary,r.note,issue(r),status(r),data.portable?(r.patch?'见对话内补丁':'无改动'):'[源码](rounds/'+r.key+'/src/)'].map(s=>s.replaceAll('|','\\|').replaceAll('\n','<br>')).join('|')+'|').join('\n')+'\n\n'+data.audit)
 $('save').onclick=()=>{
   const html=document.documentElement.cloneNode(true)
   html.querySelector('#data').textContent=JSON.stringify(data).replaceAll('<','\\u003c')
