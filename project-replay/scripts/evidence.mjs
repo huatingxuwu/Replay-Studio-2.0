@@ -27,7 +27,12 @@ export function evaluate(r,previous){
   const lines=output.split(/\r*\n/).map(line=>line.trim()).filter(Boolean)
   const assertion=lines.findLast(line=>/^AssertionError(?:[: \[]|$)/.test(line))
   const observation=r.result.observation
-  const point=lines.filter(line=>/^assert[\s.(]/.test(line)).slice(-2).join(' → ') || assertion
+  const statements=lines.filter(line=>/^assert[\s.(]/.test(line)).slice(-2)
+  if(assertion && (!statements.length || /^AssertionError: .+/.test(assertion)))statements.push(assertion)
+  // Go 将失败位置和用例名写到 stdout，末行通常只有 FAIL。
+  const goIndex=lines.findIndex(line=>/^--- FAIL: Test\S* \([\d.]+s\)$/.test(line))
+  const goPoint=goIndex>0 && /_test\.go:\d+: .+/.test(lines[goIndex-1]) ? lines[goIndex-1] : ''
+  const point=goPoint || statements.join(' → ')
   const problem=lines.find(line=>/^(?:ModuleNotFoundError|ImportError|SyntaxError|ReferenceError|PermissionError|FileNotFoundError|TypeError|Error: Cannot find module|Error \[ERR_MODULE_NOT_FOUND\])/.test(line))
   r.result.detail=(code===0?'通过':problem || point || lines.at(-1) || '无诊断输出').slice(0,300)
   if(r.phase==='复现'){
@@ -44,7 +49,7 @@ export function evaluate(r,previous){
       if(r.expectFailure){
         const diagnostic=output.slice(r.result.stdoutLength??0)
         assert(typeof r.expectFailure==='string' && r.expectFailure.trim() &&
-          (diagnostic.includes(r.expectFailure)||observation.includes(r.expectFailure)),'失败与指定用例不符：'+r.result.detail)
+          [diagnostic,observation,goPoint].some(s=>s?.includes(r.expectFailure)),'失败与指定用例不符：'+r.result.detail)
       }else assert(assertion,'没有识别到断言失败，请检查环境或指定 expectFailure：'+r.result.detail)
       if(previous?.phase==='复现'){
         r.result.changedFailure=r.result.detail!==previous.result.detail || observation!==previous.result.observation

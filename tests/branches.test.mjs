@@ -6,6 +6,28 @@ import path from 'node:path'
 import {spawnSync} from 'node:child_process'
 import {fileURLToPath} from 'node:url'
 import {nextTurn,visibleState,rolePrompt} from '../studio/turn.mjs'
+import {evaluate} from '../project-replay/scripts/evidence.mjs'
+
+test('Go 失败可定位到测试行，普通 stdout 和编译错误不能充当复现',()=>{
+  const point='case_test.go:12: got 0 want 1'
+  const row=output=>({phase:'复现',expectFailure:'got 0 want 1',
+    result:{code:1,output,stdoutLength:output.length,observation:'FAIL'}})
+  const r=row('    '+point+'\r\n--- FAIL: TestRange (0.00s)\r\nFAIL')
+  evaluate(r)
+  assert.equal(r.result.detail,point)
+  for(const text of [point+'\nFAIL',point+'\n[build failed]\nFAIL','got 0 want 1\n--- FAIL: TestRange (0.00s)\nFAIL'])
+    assert.throws(()=>evaluate(row(text)),/指定用例不符/)
+})
+
+test('Python 断言摘要保留失败参数，能区分同一行上的不同用例',()=>{
+  const row=value=>({phase:'复现',result:{code:1,observation:'',
+    output:'assert got == want\nAssertionError: '+value}})
+  const first=row('case A'),second=row('case B')
+  evaluate(first)
+  evaluate(second,first)
+  assert.match(second.result.detail,/assert got == want.*case B/)
+  assert.equal(second.result.changedFailure,true)
+})
 
 const cli=fileURLToPath(new URL('../project-replay/scripts/replay.mjs',import.meta.url))
 function workspace(t){
