@@ -146,8 +146,10 @@ function render(history) {
     '未关闭问题 '+(open.length?open.map(x=>x.join(' ')).join(', '):'无'),
     '末轮测试 '+(history.at(-1)?.result?.code===0?'退出码 0':'未通过或未运行')
   ].join('\n\n')
-  fs.writeFileSync('01-dialogue.md',chat)
-  fs.writeFileSync('02-rounds.md',table+'\n## 当前核对结果\n\n'+audit+'\n')
+  if(cmd!=='status'||arg!=='--read-only'){
+    fs.writeFileSync('01-dialogue.md',chat)
+    fs.writeFileSync('02-rounds.md',table+'\n## 当前核对结果\n\n'+audit+'\n')
+  }
   console.log(audit)
   if(cmd==='verify' && (delta.length||open.length||history.at(-1)?.result?.code!==0)) process.exitCode=1
 }

@@ -5,6 +5,9 @@ import {spawnSync} from 'node:child_process'
 import assert from 'node:assert/strict'
 import {validate,prompt,generate} from './story.mjs'
 import {nextTurn} from './turn.mjs'
+import {records,inspect,session} from './session.mjs'
+import {aggregate} from './behavior.mjs'
+import {probe} from './probe.mjs'
 
 const cli=fileURLToPath(new URL('../project-replay/scripts/replay.mjs',import.meta.url))
 const read=file=>fs.readFileSync(file,'utf8').replace(/^\uFEFF/,'')
@@ -62,17 +65,12 @@ function build(source,script,out,check) {
   review(out)
 }
 
-function review(out) {
-  const audit=engine(out,'status')
-  const folder=path.join(out,'rounds')
-  const rows=fs.readdirSync(folder).sort((a,b)=>Number(a.slice(1))-Number(b.slice(1))).map(key=>{
-    const base=path.join(folder,key)
-    return {...json(path.join(base,'record.json')),key,patch:read(path.join(base,'changes.patch'))}
-  })
+function review(out,rows=records(out),dest='review.html') {
+  const audit=engine(out,'status','--read-only')
   assert(rows.length,'暂无已保存轮次')
   const data={title:read(path.join(out,'plan.md')).split('\n')[0].replace(/^#\s*/,''),rows,audit}
   const html=read(new URL('review.html',import.meta.url)).replace('/*DATA*/',()=>JSON.stringify(data).replaceAll('<','\\u003c'))
-  const file=path.resolve(out,'review.html')
+  const file=path.resolve(out,dest)
   fs.writeFileSync(file,html)
   console.log(audit,file)
 }
@@ -81,6 +79,24 @@ const [action,...args]=process.argv.slice(2)
 if(action==='prepare') fs.writeFileSync(args[1],prompt(args[0],args[2],args[3]),{flag:'wx'})
 else if(action==='generate') await generate(...args)
 else if(action==='turn') await nextTurn(...args)
+else if(action==='stats')console.log(JSON.stringify(aggregate(json(args[0])),null,2))
+else if(action==='probe'){
+  const [source,driver,variants,dest]=args
+  assert(dest&&!fs.existsSync(dest),'请指定新结果文件')
+  const results=probe(source,driver,json(variants))
+  fs.writeFileSync(dest,JSON.stringify(results,null,2),{flag:'wx'})
+  console.table(results.map(({name,accepted,reason})=>({name,accepted,reason})))
+}
+else if(action==='session'){
+  const [dir,config,dest]=args
+  if(fs.existsSync(dest+'.html'))throw Error('审阅页已存在')
+  review(dir,await session(dir,config,dest),path.resolve(dest+'.html'))
+}
+else if(action==='audit'){
+  const rows=records(args[0])
+  const findings=rows.flatMap((row,i)=>inspect(row,rows.slice(0,i)).map(message=>({round:row.key,message})))
+  console.log(JSON.stringify({rounds:rows.length,findings},null,2))
+}
 else if(action==='build') build(...args)
 else if(action==='review') review(...args)
-else console.log('npm run demo\nnpm start -- prepare 源码目录 prompt.txt "学习目标" [整数种子]\nnpm start -- generate prompt.txt 本地模型名 story.json\nnpm start -- build 源码目录 story.json 新目录 [可信测试驱动.cjs]\nnpm start -- turn 回放目录 user|assistant 输入文本 输出文件 [本地模型名]\nnpm start -- review 已有回放目录')
+else console.log('npm run demo\nnpm start -- prepare 源码目录 prompt.txt "学习目标" [整数种子]\nnpm start -- generate prompt.txt 本地模型名 story.json\nnpm start -- build 源码目录 story.json 新目录 [可信测试驱动.cjs]\nnpm start -- turn 回放目录 user|assistant 输入文本 输出文件 [本地模型名]\nnpm start -- review 已有回放目录\nnpm start -- audit 回放目录\nnpm start -- session 回放目录 角色配置.json 输出.json\nnpm start -- probe 源码目录 驱动.cjs 候选.json 结果.json\nnpm start -- stats DevGPT快照.json')

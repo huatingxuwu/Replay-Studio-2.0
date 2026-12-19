@@ -73,6 +73,20 @@ function render(){
     const list=ids.map(i=>'<button class="'+(i===index?'active':'')+'" data-i="'+i+'"><small>'+esc(rows[i].key+'　'+rows[i].type+'　'+issue(rows[i]))+'</small><span>'+esc(rows[i].question)+'</span></button>').join('')
     const patch=r.patch?'<pre>'+r.patch.split('\n').map(line=>'<span class="'+(line.startsWith('+')?'plus':line.startsWith('-')?'minus':'')+'">'+esc(line)+'</span>').join('\n')+'</pre>':''
     $('view').innerHTML='<div class="layout"><aside>'+list+'</aside><section><div class="bar"><b>'+esc(r.key+'　'+r.type)+'</b><small>'+esc(issue(r))+'</small><button class="push" id="edit">校订文字</button></div><div id="body"><label>用户</label><p class="question">'+esc(r.question)+'</p><small class="warn">'+hint(r)+'</small><details><summary>工作过程　·　'+esc(change(r))+'　·　'+status(r)+'</summary><p>'+esc(r.process)+'</p>'+patch+(r.result?'<pre>'+esc(log(r))+'</pre>':'')+'</details><label>AI 答复</label><p>'+esc(r.answer)+'</p><p class="note">讲解提示　'+esc(r.note)+'</p></div><div class="bar"><button id="prev">← 上一轮</button><small class="push">'+(pos+1)+' / '+ids.length+'</small><button id="next" class="primary">下一轮 →</button></div></section></div>'
+    if(r.review){
+      const audit=document.createElement('details')
+      const label=r.review.fallback?'两次未通过，保留原文':r.review.retries.length?'重写后通过':'首次通过'
+      const title=document.createElement('summary')
+      title.textContent='模拟对话评审 · '+label
+      audit.append(title)
+      for(const value of [r.review.direction,...r.review.retries.map(x=>[x.reason,...x.warnings].join(' · ')),r.review.reason]){
+        if(!value)continue
+        const p=document.createElement('p')
+        p.textContent=value
+        audit.append(p)
+      }
+      $('body').append(audit)
+    }
     $('prev').disabled=pos===0;$('next').disabled=pos===ids.length-1
     $('prev').onclick=()=>go(ids[pos-1]);$('next').onclick=()=>go(ids[pos+1])
     $('edit').onclick=()=>edit(r)
@@ -93,7 +107,7 @@ function edit(r){
     e.preventDefault()
     const values=Object.fromEntries(new FormData(e.target))
     if(Object.values(values).some(x=>!x.trim()))return alert('内容不能为空')
-    Object.assign(r,values);dirty=true;$('save').textContent='另存校订版 ↓';done()
+    Object.assign(r,values);delete r.review;dirty=true;$('save').textContent='另存校订版 ↓';done()
   }
 }
 function download(name,text){
