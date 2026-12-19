@@ -3,6 +3,7 @@ import path from 'node:path'
 import os from 'node:os'
 import {spawnSync} from 'node:child_process'
 import assert from 'node:assert/strict'
+import {evaluate,testIdentity} from './evidence.mjs'
 
 const [cmd, arg, ...args] = process.argv.slice(2)
 const read = p => JSON.parse(fs.readFileSync(p,'utf8').replace(/^\uFEFF/,''))
@@ -64,7 +65,8 @@ function runTest(argv) {
     const r = spawnSync(argv[0],argv.slice(1),{cwd:temp+'/src',encoding:'utf8',timeout:60000,windowsHide:true})
     if(r.error) throw r.error
     assert(r.status!==null,'测试异常终止')
-    return {code:r.status,output:r.stdout+r.stderr}
+    const observation=r.stdout.trim().split(/\r*\n/).at(-1).slice(0,500)
+    return {code:r.status,output:r.stdout+r.stderr,stdoutLength:r.stdout.length,observation}
   } finally { fs.rmSync(temp,{recursive:true,force:true}) }
 }
 function save(history) {
@@ -80,19 +82,28 @@ function save(history) {
   assert(Boolean(r.issue)===Boolean(r.phase),'issue 与 phase 应同时填写')
   const past = history.filter(x=>x.issue===r.issue)
   if(r.issue) {
-    const allowed = {引入:['复现'],复现:['复现','修复'],修复:[]}
-    assert((past.length ? allowed[past.at(-1).phase] : ['引入']).includes(r.phase),'问题阶段错误')
+    const allowed = new Map([['引入',['复现']],['复现',['复现','修复']]])
+    assert((past.length ? allowed.get(past.at(-1).phase)??[] : ['引入']).includes(r.phase),'问题阶段错误')
     if(r.phase!=='引入') assert(r.test.length,'需提供回归命令')
     if(r.phase==='修复') {
       assert(past.at(-1).phase==='复现' && r.files.length,'先复现再修复')
-      assert.deepEqual(r.test,past.at(-1).test,'请使用相同测试命令')
+    }
+  }
+  assert(!r.onPass || r.phase==='复现','onPass 只能用于复现轮')
+  delete r.identity
+  if(r.test.length){
+    r.identity=testIdentity(r.test,r.testFiles)
+    const previous=past.at(-1)
+    if(r.issue && previous?.phase==='复现'){
+      assert.deepEqual(r.test,previous.test,'请使用相同测试命令')
+      assert(previous.identity,'旧记录缺少测试摘要，请从复现前一轮分支重跑')
+      assert.equal(r.identity.id,previous.identity.id,'测试依据变化，请从首次复现前分支重跑')
     }
   }
   const diff = spawnSync('git',['-c','core.autocrlf=false','-c','core.quotePath=false','diff','--no-index','--binary','--no-ext-diff','--',prev,'work'],{maxBuffer:32*1024*1024})
   assert([0,1].includes(diff.status),String(diff.error||diff.stderr))
   r.result = runTest(r.test)
-  if(r.phase==='复现') assert(r.result.code!==0,'未复现失败')
-  if(r.phase==='修复') assert.equal(r.result.code,0,'仍有失败')
+  if(r.result)evaluate(r,past.at(-1))
   const stage = fs.mkdtempSync('pending-')
   copy('work',stage+'/src')
   write(stage+'/record.json',r)
@@ -118,7 +129,7 @@ function render(history) {
   const issues = new Map()
   history.forEach((r,i)=>{
     const key = id(i+1), root = 'rounds/'+key
-    const result = r.result ? '退出码 '+r.result.code : '未运行'
+    const result = r.result ? '退出码 '+r.result.code+(r.result.detail?' · '+r.result.detail:'') : '未运行'
     if(r.issue) issues.set(r.issue,r.phase)
     chat += '\n## '+key+'\n\n> '+r.question.replaceAll('\n','\n> ')+'\n\n<details><summary>工作过程 · '+r.type+'</summary>\n\n'+r.process+'\n\n'
     if(r.files.length) chat += '模拟代码贡献 · '+r.author+'\n\n[完整补丁]('+root+'/changes.patch)\n\n'+block(fs.readFileSync(root+'/changes.patch','utf8'))+'\n\n'
@@ -127,8 +138,14 @@ function render(history) {
     table += '|'+['['+key+'](01-dialogue.md#'+key.toLowerCase()+')',r.type,r.question,r.files.length ? r.author+' · '+r.files.join('\n'):'无',r.summary,r.note,[r.issue,r.phase].filter(Boolean).join(' '),result,'[源码]('+root+'/src/)'].map(cell).join('|')+'|\n'
   })
   const delta = changes('baseline',version(history.length))
-  const open = [...issues].filter(([,v])=>v!=='修复')
-  const audit = ['轮数 '+history.length,'相对基准的文件差异 '+(delta.length?delta.join(', '):'无'),'未关闭问题 '+(open.length?open.map(x=>x.join(' ')).join(', '):'无'),'末轮测试 '+(history.at(-1)?.result?.code===0?'退出码 0':'未通过或未运行')].join('\n\n')
+  const open = [...issues].filter(([,v])=>!['修复','未复现'].includes(v))
+  const audit = [
+    '轮数 '+history.length,
+    '相对基准的文件差异 '+(delta.length?delta.join(', '):'无'),
+    '问题结果 '+([...issues].map(([key,phase])=>key+' '+phase).join('，')||'无'),
+    '未关闭问题 '+(open.length?open.map(x=>x.join(' ')).join(', '):'无'),
+    '末轮测试 '+(history.at(-1)?.result?.code===0?'退出码 0':'未通过或未运行')
+  ].join('\n\n')
   fs.writeFileSync('01-dialogue.md',chat)
   fs.writeFileSync('02-rounds.md',table+'\n## 当前核对结果\n\n'+audit+'\n')
   console.log(audit)
