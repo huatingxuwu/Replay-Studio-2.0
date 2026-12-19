@@ -1,4 +1,4 @@
-# Project Replay Studio 3.2
+# Project Replay Studio 3.3
 
 把完成的项目拆成可逐轮查看的开发练习。每一轮都能对照用户提问、AI 答复、源码变化和测试输出，适合课堂演示、代码讲解和调试练习。
 
@@ -99,9 +99,19 @@ npm start -- build examples/source examples/story.json ./tested examples/check.c
 
 ### 根据实测结果选择分支
 
-同一 issue 按“引入、复现、修复”推进。驱动在复现轮、修复轮和末轮运行。首次复现轮可增加两个字段，参见 [B1 样例](examples/story.json)。
+同一 issue 按“引入、复现、修复”推进。默认在复现轮、修复轮和末轮运行驱动。3.3 增加了逐次检查模式，适合定位哪个版本第一次出现异常。
 
-- `expectFailure` 是目标失败的特征文本，应出现在标准错误或标准输出最后一行。建议选唯一的断言或实际值。省略时只接受识别出的 AssertionError。常见的缺依赖、语法错误等会停止构建。
+```sh
+npm start -- build examples/source examples/story.json ./checked examples/check.cjs --check-changes
+```
+
+该模式还会检查每个有文件变动的版本。中途失败会进入记录，不会自动标成已复现。只读讨论轮仍跳过检查，复现轮和末轮除外。驱动要能处理尚未写完的版本，建议按已有文件选择可运行的用例。额外检查会执行更多中间代码，启用前请逐版审阅。
+
+Python 的失败摘要会附带 AssertionError 的具体值。Go 驱动可以直接转发 `go test -v` 的输出和退出码。若 `--- FAIL: Test… (0.00s)` 前一行带有 `_test.go:行号:`，可用该行里的稳定消息匹配 `expectFailure`。不建议用行号或单独的 FAIL 做匹配。
+
+首次复现轮可增加两个字段，参见 [B1 样例](examples/story.json)。
+
+- `expectFailure` 是目标失败的特征文本，应出现在标准错误、标准输出最后一行或上述 Go 测试诊断行。建议选唯一的断言或实际值。省略时只接受识别出的 AssertionError。常见的缺依赖、语法错误等会停止构建。
 - `onPass` 只包含 question、process、answer、summary、note 五项替代文案。若首次复现直接通过，工具保留当轮测试和代码，登记“未复现”，按问题 ID 跳过后续关联轮次。没有替代文案则停止，避免写出假的失败。把依赖该故障的改动放在同一 issue 内，独立功能另开一轮。
 - 复测会比对命令及识别出的脚本内容摘要。手动归档时可在 next.json 的 `testFiles` 里登记额外测试文件相对路径。源码依赖、环境和所有间接导入不会自动纳入，仍需核对用例语义。旧版未存摘要的故障从首次复现之前 fork 再测。
 
