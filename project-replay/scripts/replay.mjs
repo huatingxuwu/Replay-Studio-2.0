@@ -57,11 +57,11 @@ function init() {
 function draft(type='') {
   write('next.json',{type,question:'',process:'',answer:'',summary:'',note:'',test:[],issue:'',phase:''})
 }
-function runTest(argv) {
+function runTest(argv,source='work') {
   if(!argv.length) return null
   const temp = fs.mkdtempSync(path.join(os.tmpdir(),'replay-'))
   try {
-    copy('work',temp+'/src')
+    copy(source,temp+'/src')
     const r = spawnSync(argv[0],argv.slice(1),{cwd:temp+'/src',encoding:'utf8',timeout:60000,windowsHide:true})
     if(r.error) throw r.error
     assert(r.status!==null,'测试异常终止')
@@ -186,6 +186,12 @@ function render(history) {
   if(cmd==='verify' && (delta.length||open.length||problems.length||(final?final.code!==0:arg!=='--source-only')))process.exitCode=1
 }
 if(cmd==='init') init()
+else if(cmd==='retest'){
+  assert(/^R\d{2,}$/.test(arg)&&args.length,'需要轮号和明确指定的测试命令')
+  const result=runTest(args,'rounds/'+arg+'/src')
+  process.stdout.write(result.output)
+  process.exitCode=result.code
+}
 else {
   const history = fs.readdirSync('rounds').map((_,i)=>read('rounds/'+id(i+1)+'/record.json'))
   if(cmd==='save') save(history)

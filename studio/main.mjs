@@ -155,4 +155,11 @@ else if(action==='revise') revise(...args)
 else if(action==='preview') preview(...args)
 else if(action==='review') review(args[0])
 else if(action==='verify') console.log(engine(args[0],'verify'))
-else console.log('npm run demo\nnpm start -- prepare 源码目录 prompt.txt "学习目标" [整数种子]\nnpm start -- generate prompt.txt 本地模型名 story.json\nnpm start -- preview 源码目录 story.json 新文件.html [可信测试驱动.cjs [--check-changes]]\nnpm start -- build 源码目录 story.json 新目录 [可信测试驱动.cjs [--check-changes]]\nnpm start -- turn 回放目录 user|assistant 输入文本 输出文件 [本地模型名]\nnpm start -- verify 回放目录\nnpm start -- bench 回放目录 [其他目录...]\nnpm start -- revise 原剧本.json revisions.json 新剧本.json\nnpm start -- review 已有回放目录\nnpm start -- audit 回放目录\nnpm start -- session 回放目录 角色配置.json 输出.json\nnpm start -- probe 源码目录 驱动.cjs 候选.json 结果.json\nnpm start -- stats DevGPT快照.json')
+else if(action==='retest'){
+  const [dir,key,...command]=args
+  assert(dir&&key&&command.length,'retest 回放目录 R01 测试程序 [参数...]')
+  const result=spawnSync(process.execPath,[cli,'retest',key,...command],{cwd:dir,stdio:'inherit'})
+  if(result.error)throw result.error
+  process.exitCode=result.status??1
+}
+else console.log('npm run demo\nnpm start -- prepare 源码目录 prompt.txt "学习目标" [整数种子]\nnpm start -- generate prompt.txt 本地模型名 story.json\nnpm start -- preview 源码目录 story.json 新文件.html [可信测试驱动.cjs [--check-changes]]\nnpm start -- build 源码目录 story.json 新目录 [可信测试驱动.cjs [--check-changes]]\nnpm start -- turn 回放目录 user|assistant 输入文本 输出文件 [本地模型名]\nnpm start -- review 已有回放目录\nnpm start -- verify 回放目录\nnpm start -- retest 回放目录 R01 测试程序 [参数...]\nnpm start -- bench 回放目录 [其他目录...]\nnpm start -- revise 原剧本.json revisions.json 新剧本.json\nnpm start -- audit 回放目录\nnpm start -- session 回放目录 角色配置.json 输出.json\nnpm start -- probe 源码目录 驱动.cjs 候选.json 结果.json\nnpm start -- stats DevGPT快照.json')

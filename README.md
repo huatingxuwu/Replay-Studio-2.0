@@ -1,4 +1,4 @@
-# Project Replay Studio 3.4
+# Project Replay Studio 3.5
 
 把完成的项目拆成可逐轮查看的开发练习。每一轮都能对照用户提问、AI 答复、源码变化和测试输出，适合课堂演示、代码讲解和调试练习。
 
@@ -23,12 +23,45 @@ npm run demo
 | 目标 | 入口 |
 | --- | --- |
 | 体验完整示例 | `npm run demo` |
+| 核验一次完整回放 | `npm start -- verify demo-output` |
+| 对比多个回放 | `npm start -- bench demo-output demo-output-2` |
 | 只保留一个离线审阅页 | `npm start -- preview examples/source examples/story.json lesson.html examples/check.cjs` |
 | 从自己的小型项目生成回放 | 按下方步骤准备源码和 JSON 剧本 |
 | 在 Codex 中逐轮开发或续写 | [Skill 安装与使用](#逐轮模式与开发) |
 | 了解各轮提问的设计思路 | [对话写作规范](project-replay/dialogue.md) |
 
 > 问答和角色分工属于教学模拟。只有实际运行的命令才有测试输出。需要原始开发记录时，请另存真实对话和提交历史。
+
+### 3.5 校订和练习
+
+在审阅页选择「逐轮练习」，先看当前问题、上轮最后一行输出和本轮用户提交，再揭晓答复。这里仅控制显示顺序，HTML 仍含完整答案。
+
+用本版 `build` 或 `preview` 创建的页面支持「校订文字 → 应用校订 → 导出校订」。下载的 revisions.json 只记录改动过的文字字段、原轮次、分支和剧本摘要。将它放到项目根目录，再运行以下命令。
+
+```sh
+npm start -- revise examples/story.json revisions.json revised.json
+npm start -- build examples/source revised.json revised-lesson examples/check.cjs
+```
+
+即使跳过了一个修复轮，校订也会写入原剧本对应的位置。「未复现」轮只改 onPass 分支。原剧本不匹配或目标文件已存在时会停止。旧归档和手动保存的轮次缺少对应信息，仍可另存 HTML 或导出 Markdown。
+
+### 验收和跨项目对比
+
+`verify` 只读核对每轮文件清单、重新生成的 Git 补丁、未归档改动、末版与基准的差异、问题状态和末轮退出码。它不会重跑历史命令，也无法证明所有归档材料的来源。复核时应保留相同的 Git 差异设置。
+
+要复测某一轮，先审阅该版本和驱动，再明确指定测试命令。以下 PowerShell 示例在临时副本中测试第七轮，返回本次退出码，不改写归档或原有记录。
+
+```powershell
+npm start -- retest demo-output R07 node (Resolve-Path examples/check.cjs).Path
+```
+
+外部驱动请使用绝对路径。相对路径从快照副本解析，测试结束会清理副本。测试进程仍有本机权限，写入副本以外的文件不会自动撤销。
+
+`build` 和 `preview` 验收不通过会返回非零退出码。构建完成时仍保留审阅页。未指定驱动时仅核对源码和归档，页面会标明末轮没有运行测试。遇到分支跳过时，以实际归档的最后一轮安排验收。
+
+`bench` 输出 JSON。每份报告包含验收状态、改动轮数、运行过检查的改动轮数、复现和修复的问题数、末轮退出码、改动量最大的轮次和审阅提示。运行过检查包括预期失败。任何项目未通过验收，命令会返回非零退出码。
+
+单轮补丁的新增和删除合计达到 150 行时，工具列出部分函数或类名，供作者判断能否拆成可独立检查的步骤。该阈值是编辑建议，包含空行和注释，不计二进制内容。它不会改变原剧本或影响验收。
 
 ### 单文件预览
 
@@ -133,7 +166,7 @@ Python 的失败摘要会附带 AssertionError 的具体值。Go 驱动可以直
 ![验证记录示例](docs/verification.png)
 
 - review.html 内嵌问答、差异和测试输出，可独立打开。检索覆盖提问、答复、讲解点、文件名和问题编号。重复和空泛措辞提示仅供参考。
-- 校订后先点「应用校订」，然后另存审阅页或重新导出 Markdown。编辑只影响当前页面和新下载的文件，原始剧本、历史快照和执行证据保持不变。需要重建时把文字同步回 story.json。
+- 校订后点「应用校订」，再另存审阅页或导出 Markdown。需要重建时导出校订并使用 `revise` 生成新剧本。
 - 01-dialogue.md、02-rounds.md 与 rounds/ 保持相对位置，源码和补丁链接才能打开。每轮 src 是完整快照，磁盘使用量随轮数增长。
 - 对已归档的回放，可运行 `npm start -- review ./lesson` 从原记录重新生成审阅页。不要覆盖单独校订过的页面。
 

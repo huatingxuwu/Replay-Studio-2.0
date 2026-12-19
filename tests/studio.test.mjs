@@ -74,6 +74,12 @@ test('七轮示例保留失败、修复与只读版本',t=>{
   assert.equal(metrics.fixed,1)
   assert.equal(metrics.changes,3)
   assert.equal(metrics.checkedChanges,1)
+  const retest=cli('retest',out,'R07',process.execPath,'-e',
+    "require('fs').writeFileSync('extra.txt','test');require('./lines.cjs');process.exitCode=7")
+  assert.equal(retest.status,7)
+  assert(!fs.existsSync(out+'/rounds/R07/src/extra.txt'))
+  assert.equal(get(7).result.code,0)
+  assert.notEqual(cli('retest',out,'R07').status,0)
   assert.match(fs.readFileSync(out+'/review.html','utf8'),/ERROR/)
 })
 test('逐次检查只在有改动、复现或验收时运行指定驱动',t=>{
