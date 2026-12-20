@@ -1,4 +1,4 @@
-# Project Replay Studio 3.7
+# Project Replay Studio 4.0
 
 把完成的项目拆成可逐轮查看的开发练习。每一轮都能对照用户提问、AI 答复、源码变化和测试输出，适合课堂演示、代码讲解和调试练习。
 
@@ -23,6 +23,7 @@ npm run demo
 | 目标 | 入口 |
 | --- | --- |
 | 体验完整示例 | `npm run demo` |
+| 让实际测试结果决定下一轮调试 | `simulate`，需要本地模型、可信驱动和预先审查的候选修改 |
 | 为成品安排讲解顺序 | 安装可选解析器，运行 `npm start -- plan examples/source` |
 | 核验一次完整回放 | `npm start -- verify demo-output` |
 | 对比多个回放 | `npm start -- bench demo-output demo-output-2` |
@@ -33,6 +34,28 @@ npm run demo
 | 了解各轮提问的设计思路 | [对话写作规范](project-replay/dialogue.md) |
 
 > 问答和角色分工属于教学模拟。只有实际运行的命令才有测试输出。需要原始开发记录时，请另存真实对话和提交历史。
+
+### 4.0 动态调试演练
+
+日志最后一条没换行时，分行器漏掉了 `b`。修好这个问题后，下一条断言才显示 `ERROR\r` 和 `ERROR` 不一致。用下面的命令可以观察模型怎样根据这两次输出改变排查方向。
+
+先按下文「3.2 可选的本地模型复核」配置本机 Qwen，再运行
+
+```sh
+npm run local -- simulate examples/source examples/qwen-local.json lesson-live examples/check.cjs examples/variants.json
+npm start -- verify lesson-live
+```
+
+使用本机 Ollama 时，把配置中的模型名换成已安装的模型名，第一条命令改用 `npm start -- simulate`，参数顺序不变。只想看固定示例可直接运行 `npm run demo`。
+
+1. 从 [角色配置](examples/qwen-local.json) 读取学习目标。规划者先安排测试顺序，安装可选解析器后还能看到函数依赖。示例用同一个模型分次扮演四个角色，可分别设置 `models.user`、`assistant`、`reviewer` 和 `architect`。未指定规划者就沿用助手模型。
+2. 程序先验证成品，再逐项试跑 [候选修改](examples/variants.json)。每项的 `from` 在目标文件中必须唯一，`to` 是用于练习的替换内容。只有出现预期的 AssertionError 才会入选。仍通过的候选跳过，全部通过就只做计划和起步。意外失败、入选位置重叠或组合后失败消失都会停止演练。
+3. 学习者根据目标、最近四轮问答、已处理摘要和可见测试结果提问。起步和复现直接引用驱动输出。助手每次只能选一项还原，程序实际运行测试，失败未变化就退回重选。评审模型检查计划和修复解释。每轮通过后才更新对话历史。
+4. 归档时在新工作区逐轮复测，核对退出码、观察值和诊断摘要。打开 `lesson-live/review.html` 查看每轮差异和评审。完整模拟对话和摘要表分别在 `01-dialogue.md`、`02-rounds.md`，另有 `story.json` 和记录筛选、重试及结果变化的 `simulation.json`。
+
+模型中断时，保留输出目录旁的 `.json.partial` 文件。目录尚未创建时，原命令会核对输入并复测已保存轮次后继续。若归档目录已创建或输入变更，请换一个新目录。
+
+**运行范围**　此模式从已有源码构造调试练习。需要从零搭建功能时用下文的剧本或逐轮模式。源码目录仅放筛选过的 UTF-8 文本，合计不超过 120,000 字节。请事先审查源码、候选及其组合和测试驱动。临时目录只隔离文件副本，驱动和被测代码仍拥有当前用户权限。请使用输出稳定的测试，避免在输出中写入时间、随机数或敏感数据。
 
 ### 3.7 拆分审阅与版本对照
 

@@ -1,6 +1,6 @@
 {
   "profile": "student",
-  "goal": "我会用 JavaScript 写循环和生成器，在已有的日志统计函数前面做分行处理。我倾向于先自己写，再拿具体输入请助手核对。",
+  "goal": "我在给 JavaScript 日志统计器接分块读取，生成器 lines(chunks) 要把完整的行逐条交给 count(line)。同一行可能分两次才读完，不能多算。手上有一个练习版和一组测试，想一步步查哪里算错了。",
   "seed": 2026,
   "models": {
     "user": "llama:qwen3-4b",
