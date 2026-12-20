@@ -10,7 +10,8 @@ import {installed,plan as dependencyPlan,outline,locate} from './planner.mjs'
 import {nextTurn} from './turn.mjs'
 import {records,session} from './session.mjs'
 import {aggregate} from './behavior.mjs'
-import {probe} from './probe.mjs'
+import {probe,testRunner} from './probe.mjs'
+import {simulate} from './simulate.mjs'
 import {measure,benchmark,distribution,compareRounds} from './benchmark.mjs'
 
 const cli=fileURLToPath(new URL('../project-replay/scripts/replay.mjs',import.meta.url))
@@ -46,11 +47,11 @@ function engine(cwd,...argv) {
   assert.equal(p.status,0,p.stderr||p.stdout||String(p.error))
   return p.stdout
 }
-function build([source,script,out,check,...options],previewFile) {
+function build([source,script,out,check,...options],previewFile,simulation) {
   const checkChanges=options.includes('--check-changes')
   assert(!options.length || (checkChanges && options.length===1),'未知 build 参数')
   assert(check!=='--check-changes','--check-changes 前需提供可信测试驱动')
-  const story=json(script),storyHash=storyId(story)
+  const story=simulation?.story??json(script),storyHash=storyId(story)
   const {title,rounds}=story
   assert(typeof title==='string' && title.trim() && Array.isArray(rounds) && rounds.length>=2)
   const names=new Set()
@@ -70,6 +71,7 @@ function build([source,script,out,check,...options],previewFile) {
   }
   fs.mkdirSync(out)
   engine(out,'init',path.resolve(source))
+  if(simulation)fs.writeFileSync(path.join(out,'story.json'),JSON.stringify(story,null,2))
   const plan=path.join(out,'plan.md')
   fs.writeFileSync(plan,'# '+title+'\n\n')
   const skipped=new Set()
@@ -89,16 +91,41 @@ function build([source,script,out,check,...options],previewFile) {
     const last=!rounds.slice(i+1).some(next=>!skipped.has(next.issue))
     const shouldTest=phase==='复现'||phase==='修复'||last||(checkChanges&&changed)
     const test=check && shouldTest ? [process.execPath,path.resolve(check)] : []
-    fs.writeFileSync(path.join(out,'next.json'),JSON.stringify({type,question,process:r.process,summary,answer,note,author,issue,phase,test,expectFailure,onPass,storyHash,sourceRound:i+1}))
+    fs.writeFileSync(path.join(out,'next.json'),JSON.stringify({type,question,process:r.process,summary,answer,note,author,issue,phase,test,expectFailure,onPass,storyHash,sourceRound:i+1,review:simulation?.reviews[i]}))
     engine(out,'save')
     const key='R'+String(++saved).padStart(2,'0')
     const actual=json(path.join(out,'rounds',key,'record.json'))
+    if(simulation&&test.length){
+      const expected=simulation.checks[i]
+      assert(actual.result.code===expected.code&&actual.result.observation===expected.observation&&actual.result.detail===expected.detail,'归档复测不一致 '+key)
+    }
     if(actual.phase==='未复现')skipped.add(issue)
     fs.appendFileSync(plan,key+' · '+actual.type+' · '+actual.note+'\n\n')
     console.log(key,actual.type,actual.phase,actual.result?.detail??'')
   }
   const audit=engine(out,'verify',...(check?[]:['--source-only']))
   return review(out,{dest:previewFile,portable:Boolean(previewFile),audit})
+}
+
+async function dynamic(source,profile,out,driver,candidates){
+  assert(candidates&&out&&!fs.existsSync(out),'simulate 源码目录 角色配置.json 新目录 驱动.cjs 候选.json')
+  const files=sourceFiles(source),config=json(profile),variants=json(candidates)
+  const digest=()=>storyId([files,config,variants,path.resolve(driver),read(driver)])
+  const hash=digest(),partial=out+'.json.partial'
+  const state=fs.existsSync(partial)?json(partial):{hash,saved:[]}
+  assert(state.hash===hash,'输入已变化，请使用新的输出目录')
+  const result=await simulate(files,config,variants,testRunner(driver),{
+    saved:state.saved,save(turn){
+      state.saved.push(turn)
+      fs.writeFileSync(partial+'.tmp',JSON.stringify(state))
+      fs.renameSync(partial+'.tmp',partial)
+      console.log('通过评审',state.saved.length,turn.after?.code??'计划',turn.retries.length+' 次退回')
+    }
+  })
+  assert(hash===digest()&&storyId(files)===storyId(sourceFiles(source)),'测试驱动或源码已变化')
+  await build([source,null,out,driver,'--check-changes'],undefined,result)
+  fs.writeFileSync(path.join(out,'simulation.json'),JSON.stringify({models:config.models,probes:result.probes,reviews:result.reviews},null,2))
+  if(!process.exitCode)fs.unlinkSync(partial)
 }
 
 async function preview(source,script,dest,check,...options) {
@@ -203,6 +230,7 @@ else if(action==='compare'){
   if(dest)await review(dir,{...b,dest,comparison})
   else console.log(JSON.stringify(comparison,null,2))
 }
+else if(action==='simulate') await dynamic(...args)
 else if(action==='build') await build(args)
 else if(action==='revise') revise(...args)
 else if(action==='preview') await preview(...args)
@@ -219,4 +247,4 @@ else if(action==='retest'){
   if(result.error)throw result.error
   process.exitCode=result.status??1
 }
-else console.log('npm run demo\nnpm start -- plan 源码目录 [新路线.json]\nnpm start -- prepare 源码目录 prompt.txt "学习目标" [整数种子]\nnpm start -- generate prompt.txt 本地模型名 story.json\nnpm start -- preview 源码目录 story.json 新文件.html [可信测试驱动.cjs [--check-changes]]\nnpm start -- build 源码目录 story.json 新目录 [可信测试驱动.cjs [--check-changes]]\nnpm start -- turn 回放目录 user|assistant 输入文本 输出文件 [本地模型名]\nnpm start -- review 已有回放目录 [新文件名.html]\nnpm start -- verify 回放目录\nnpm start -- retest 回放目录 R01 测试程序 [参数...]\nnpm start -- compare 旧回放 新回放 [新文件名.html]\nnpm start -- bench 回放目录 [其他目录...]\nnpm start -- revise 原剧本.json revisions.json 新剧本.json\nnpm start -- audit 回放目录\nnpm start -- session 回放目录 角色配置.json 输出.json\nnpm start -- probe 源码目录 驱动.cjs 候选.json 结果.json\nnpm start -- stats DevGPT快照.json')
+else console.log('npm run demo\nnpm start -- plan 源码目录 [新路线.json]\nnpm start -- prepare 源码目录 prompt.txt "学习目标" [整数种子]\nnpm start -- generate prompt.txt 本地模型名 story.json\nnpm start -- preview 源码目录 story.json 新文件.html [可信测试驱动.cjs [--check-changes]]\nnpm start -- build 源码目录 story.json 新目录 [可信测试驱动.cjs [--check-changes]]\nnpm start -- turn 回放目录 user|assistant 输入文本 输出文件 [本地模型名]\nnpm start -- review 已有回放目录 [新文件名.html]\nnpm start -- verify 回放目录\nnpm start -- retest 回放目录 R01 测试程序 [参数...]\nnpm start -- compare 旧回放 新回放 [新文件名.html]\nnpm start -- bench 回放目录 [其他目录...]\nnpm start -- revise 原剧本.json revisions.json 新剧本.json\nnpm start -- audit 回放目录\nnpm start -- simulate 源码目录 角色配置.json 新目录 驱动.cjs 候选.json\nnpm start -- session 回放目录 角色配置.json 输出.json\nnpm start -- probe 源码目录 驱动.cjs 候选.json 结果.json\nnpm start -- stats DevGPT快照.json')

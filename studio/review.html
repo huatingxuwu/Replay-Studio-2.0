@@ -180,7 +180,7 @@ function render(){
       const title=document.createElement('summary')
       title.textContent='模拟对话评审 · '+label
       audit.append(title)
-      for(const value of [r.review.direction,...r.review.retries.map(x=>[x.reason,...x.warnings].join(' · ')),r.review.reason]){
+      for(const value of [r.review.direction,...r.review.retries.map(x=>[x.reason,...x.warnings].join(' · ')),r.review.transition||null,r.review.reason]){
         if(!value)continue
         const p=document.createElement('p')
         p.textContent=value

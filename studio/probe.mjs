@@ -7,16 +7,15 @@ import {sourceFiles,validate} from './story.mjs'
 import {evaluate} from '../project-replay/scripts/evidence.mjs'
 
 // 只执行操作者指定的本地测试。每个候选从同一份源码重新开始。
-export function probe(source,driver,variants){
-  const files=sourceFiles(source)
+export function testRunner(driver){
   const test=path.resolve(driver)
   const initial=fs.readFileSync(test)
-  assert(Array.isArray(variants)&&variants.length,'缺少候选')
-  function run(snapshot){
+  return function run(snapshot){
     assert(fs.readFileSync(test).equals(initial),'测试驱动已变化')
     const cwd=fs.mkdtempSync(path.join(os.tmpdir(),'replay-probe-'))
     try{
       for(const [file,text] of Object.entries(snapshot)){
+        validate(file)
         const dest=path.join(cwd,file)
         fs.mkdirSync(path.dirname(dest),{recursive:true})
         fs.writeFileSync(dest,text)
@@ -28,6 +27,12 @@ export function probe(source,driver,variants){
         observation:p.stdout.trim().split(/\r*\n/).at(-1).slice(0,500)}
     }finally{fs.rmSync(cwd,{recursive:true,force:true})}
   }
+}
+export function probe(source,driver,variants){
+  return probeFiles(sourceFiles(source),testRunner(driver),variants)
+}
+export function probeFiles(files,run,variants){
+  assert(Array.isArray(variants)&&variants.length,'缺少候选')
   assert.equal(run(files).code,0,'原版测试未通过，停止构造候选')
   const results=variants.map(({name,file,from,to,expectFailure})=>{
     validate(file)

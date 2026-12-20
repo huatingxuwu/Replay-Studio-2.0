@@ -47,7 +47,7 @@ export function prompt(source,goal='根据成品安排开发路线',seed,route='
 }
 export async function askModel(text,model,fields) {
   const llama=model.startsWith('llama:')
-  const schema=fields&&{type:'object',properties:Object.fromEntries(Object.entries(fields).map(([k,type])=>[k,{type}])),required:Object.keys(fields),additionalProperties:false}
+  const schema=fields&&{type:'object',properties:Object.fromEntries(Object.entries(fields).map(([k,type])=>[k,Array.isArray(type)?{type:'string',enum:type}:{type}])),required:Object.keys(fields),additionalProperties:false}
   const url=llama?'http://127.0.0.1:18081/v1/chat/completions':'http://127.0.0.1:11434/api/generate'
   const body=llama?{
     model:model.slice(6),messages:[{role:'user',content:text}],
