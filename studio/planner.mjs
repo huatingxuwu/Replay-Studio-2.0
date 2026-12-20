@@ -84,7 +84,7 @@ function scan(root,file,files,defs){
       if(name){
         scope=join(scope,name)
         const line=node.startPosition.row+1
-        owner={unit,aliases,receiver,calls:new Set(),deps:new Set(),bindings:new Map(),
+        owner={unit,aliases,receiver,calls:new Set(),deps:new Set(),bindings:new Map(),body:node.text.replaceAll('\r\n','\n'),
           result:go?field(node,'result')?.text.replace(/^\*/,''):null,
           member:{file,name:scope,line,end:node.endPosition.row+1}}
         defs.push(owner)
@@ -238,23 +238,30 @@ export async function plan(files){
 
 // 从已归档源码定位同文件、同限定名首次出现的位置。定义出现不代表功能已完成。
 export async function locate(route,rows,loadSnapshot){
-  const waiting=new Map()
+  const symbols=new Map(),previous=new Map()
   for(const {members} of route.steps)for(const m of members){
+    delete m.first
+    delete m.updates
     const key=target(m.file,m.name)
-    waiting.set(key,waiting.has(key)?null:m)
+    symbols.set(key,symbols.has(key)?null:m)
   }
+  const tracked=new Set([...symbols.values()].filter(Boolean).map(m=>m.file))
   for(const row of rows){
-    if(!waiting.size)break
-    const changed=new Set(row.files.filter(s=>!s.startsWith('- ')).map(s=>s.slice(2)))
-    const files=new Set([...waiting.values()].filter(m=>m&&changed.has(m.file)).map(m=>m.file))
+    const files=new Set(row.files.map(s=>s.slice(2)).filter(f=>tracked.has(f)))
     if(!files.size)continue
     const snapshot=loadSnapshot(row.key)
-    const {defs}=await parse(Object.fromEntries([...files].filter(f=>Object.hasOwn(snapshot,f)).map(f=>[f,snapshot[f]])))
-    for(const {member} of defs){
-      const key=target(member.file,member.name)
-      const match=waiting.get(key)
-      if(match)match.first=row.key
-      waiting.delete(key)
+    const {defs,skipped}=await parse(Object.fromEntries([...files].filter(f=>Object.hasOwn(snapshot,f)).map(f=>[f,snapshot[f]])))
+    const current=new Map()
+    for(const {member,body} of defs){
+      const id=target(member.file,member.name)
+      current.set(id,current.has(id)?null:body)
+    }
+    for(const [id,m] of symbols){
+      if(!m||!files.has(m.file)||skipped.includes(m.file)||current.get(id)===null)continue
+      if(!current.has(id)){previous.delete(id);continue}
+      if(!m.first)m.first=row.key
+      else if(previous.get(id)!==current.get(id))(m.updates??=[]).push(row.key)
+      previous.set(id,current.get(id))
     }
   }
 }
