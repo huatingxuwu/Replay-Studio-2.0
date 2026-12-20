@@ -18,17 +18,23 @@ details{margin:15px 0;border:1px solid #dfe4e9;border-radius:10px;padding:10px 1
 table{border-collapse:collapse;width:100%;font-size:14px;min-width:840px}td,th{padding:14px;text-align:left;vertical-align:top;border-bottom:1px solid #e6eaee;overflow-wrap:anywhere}th{white-space:nowrap;background:#eef1f6}td:nth-child(2){width:29%}td:nth-child(4){width:24%}a{color:#116958}
 footer{margin-top:20px;color:#607084;font-size:13px;white-space:pre-wrap}#search{max-width:100%}
 @media(max-width:760px){.layout{display:block}aside{display:flex;max-height:none;margin-bottom:10px}aside button{min-width:210px}section{padding:16px}.push{margin-left:0}header small{width:100%}h1{font-size:20px}}
+.metrics{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:10px;margin:16px 0}
+.metrics div{padding:14px;background:#edf6f3;border-radius:10px}.metrics b{display:block;font-size:22px;color:#116958}
+.changebar{display:grid;align-items:center;grid-template-columns:65px 1fr 86px;gap:12px;margin:6px 0}
+.track{height:12px;display:flex;background:#eff3f7;border-radius:4px;overflow:hidden}
+.newfn{background:#187668}.oldfn{background:#e9ad58}
+.worklist button{overflow-wrap:anywhere;max-width:100%;white-space:normal}
 </style>
 <header><strong>◫ Replay</strong><small>模拟开发回放　/　离线审阅</small><button class="push" id="chat">导出对话 ↓</button><button id="table">导出讲解表 ↓</button><button id="revisions" disabled>导出校订 ↓</button><button id="save">另存审阅页 ↓</button></header>
 <main><div class="bar"><h1 id="title"></h1><small id="count"></small></div>
-<nav><button id="detail">逐轮回放</button><button id="practice">逐轮练习</button><button id="questions">只读用户发言</button><button id="all">讲解总表</button><button id="proof">验证记录</button><button id="route">依赖路线</button><input class="push" id="search" placeholder="搜索发言、文件、问题或断言" size="28"></nav>
+<nav><button id="detail">逐轮回放</button><button id="practice">逐轮练习</button><button id="questions">只读用户发言</button><button id="all">讲解总表</button><button id="proof">验证记录</button><button id="route">依赖路线</button><button id="workload">拆分审阅</button><input class="push" id="search" placeholder="搜索发言、文件、问题或断言" size="28"></nav>
 <div id="view"></div><footer id="audit"></footer></main>
 <script id="data" type="application/json">/*DATA*/</script>
 <script>
 const $=id=>document.getElementById(id)
 const data=JSON.parse($('data').textContent), rows=data.rows
-let mode='detail',index=0,dirty=false
-const esc=s=>String(s).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;')
+let mode=data.comparison?'workload':'detail',index=0,dirty=false
+const esc=s=>String(s).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;')
 const status=r=>r.result?r.result.code===0?'测试通过':r.phase==='复现'?'已复现':'退出码 '+Number(r.result.code):'未运行'
 const change=r=>r.files.length?(r.author||'未标注')+' · '+r.files.join(', '):'无修改'
 const log=r=>r.result?JSON.stringify(r.test)+'\n'+r.result.output:''
@@ -47,8 +53,9 @@ function hint(r) {
 $('title').textContent=data.title
 $('count').textContent=rows.length+' 轮 · '+rows.filter(r=>r.files.length).length+' 次代码变更'
 $('audit').textContent=(data.portable?'单文件预览 · 包含补丁和测试记录，未保留源码目录。\n':'')+data.audit.trim().replaceAll('\n\n','　/　')+'\n问答与贡献归属为模拟。校订仅保存在本页，离开前请另存审阅页。'
-const modes=['detail','practice','questions','all','proof','route']
+const modes=['detail','practice','questions','all','proof','route','workload']
 const steps=data.route?.steps||[]
+$('workload').hidden=!steps.length
 $('route').hidden=!steps.length&&!data.route?.skipped.length
 let selected=1
 function route(){
@@ -67,7 +74,8 @@ function route(){
     '</small><span>'+esc(name(s))+'</span></button>').join('')
   const links=list=>list.map(s=>'<button data-step="'+s.id+'">#'+s.id+' '+esc(name(s))+'</button>').join(' ')||'未识别到'
   const locations=active.members.map(m=>'<p><b>'+esc(m.name)+'</b><br><small>'+esc(m.file)+' · L'+m.line+'–'+m.end+'</small> '+
-    (m.first?'<button data-first="'+esc(m.first)+'">首次识别于 '+esc(m.first)+' →</button>':'')+'</p>').join('')
+    (m.first?'<button data-first="'+esc(m.first)+'">首次识别于 '+esc(m.first)+' →</button>':'')+
+    (m.updates||[]).map(key=>' <button data-first="'+esc(key)+'">修改 '+esc(key)+'</button>').join('')+'</p>').join('')
   $('view').innerHTML=note+'<div class="layout"><aside>'+menu+'</aside><section><label>建议组 '+active.stage+
     (active.recursive?' · 递归调用，合并讲解':'')+'</label>'+locations+'<label>先看这些依赖</label>'+
     links(active.needs.map(id=>steps[id-1]))+'<label>哪些函数调用了它</label>'+
@@ -82,6 +90,38 @@ function route(){
     route()
     document.querySelector('aside .active')?.scrollIntoView({block:'nearest'})
   }
+}
+function workload(){
+  const jump=key=>'<button data-round="'+esc(key)+'">'+esc(key)+'</button>'
+  const c=data.comparison
+  let html='<section class="worklist">'
+  if(c){
+    const card=(title,value)=>'<div><small>'+title+'</small><b>'+esc(value(c.before))+' → '+esc(value(c.after))+'</b></div>'
+    html+='<b>同一成品 · 旧版 → 新版</b><div class="metrics">'+card('总轮数',x=>x.rounds)+
+      card('最大单轮增删行数',x=>x.peak.added+x.peak.removed)+card('单轮首次出现最多',x=>x.peakIntroduced?.count??0)+
+      card('已检查 / 改动轮次',x=>x.checkedChanges+' / '+x.changes)+'</div>'
+    html+='<p>按文件和限定名匹配到 '+c.matched+' 个定义。展开旧轮次，查看它们在新版首次出现的位置。</p>'
+    const from=new Map()
+    for(const link of c.links){
+      if(!from.has(link.from))from.set(link.from,[])
+      from.get(link.from).push(link)
+    }
+    for(const [key,links] of from){
+      html+='<details><summary>旧版 '+esc(key)+' · '+links.reduce((n,l)=>n+l.functions.length,0)+' 个定义 → 新版 '+links.length+' 轮</summary>'+
+        links.map(l=>'<p>'+jump(l.to)+'　'+l.functions.map(f=>'<span title="'+esc(f.file)+'">'+esc(f.name)+'</span>').join('、')+'</p>').join('')+'</details>'
+    }
+  }
+  const max=Math.max(1,...data.workload.map(r=>r.introduced+r.updated))
+  html+='<label>每轮涉及的成品定义</label><p class="muted">绿条为首次出现，橙条为后续修改。点击轮号查看补丁。未统计临时代码、未解析定义或单纯删除。</p>'
+  for(const r of data.workload){
+    if(!r.introduced&&!r.updated&&!r.groups.length)continue
+    html+='<div class="changebar">'+jump(r.key)+'<div class="track"><span class="newfn" style="width:'+100*r.introduced/max+'%"></span><span class="oldfn" style="width:'+100*r.updated/max+'%"></span></div><small>新 '+r.introduced+' · 改 '+r.updated+'</small></div>'
+    if(r.groups.length)html+='<details><summary>'+(r.introduced?'按依赖组检查拆分顺序':'本轮只识别到已有定义变化，先核查回归用例')+'</summary>'+
+      r.groups.map(g=>'<p>组 '+g.stage+'　'+g.items.map(x=>'<button data-group="'+x.id+'">'+(x.kind==='introduced'?'新 · ':'改 · ')+esc(x.name)+'</button>').join(' ')+'</p>').join('')+'</details>'
+  }
+  $('view').innerHTML=html+'</section>'
+  for(const b of document.querySelectorAll('[data-round]'))b.onclick=()=>{ $('search').value='';go(rows.findIndex(r=>r.key===b.dataset.round)) }
+  for(const b of document.querySelectorAll('[data-group]'))b.onclick=()=>{selected=Number(b.dataset.group);$('search').value='';mode='route';render()}
 }
 function practice(reveal=false){
   const r=rows[index]
@@ -103,7 +143,9 @@ function practice(reveal=false){
 }
 function render(){
   for(const m of modes)$(m).classList.toggle('on',mode===m)
-  $('search').hidden=$('audit').hidden=mode==='practice'
+  $('audit').hidden=mode==='practice'
+  $('search').hidden=mode==='practice'||mode==='workload'
+  if(mode==='workload')return workload()
   $('search').placeholder=mode==='route'?'搜索函数或文件':'搜索发言、文件、问题或断言'
   if(mode==='route')return route()
   if(mode==='practice')return practice()

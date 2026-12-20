@@ -11,7 +11,7 @@ import {nextTurn} from './turn.mjs'
 import {records,session} from './session.mjs'
 import {aggregate} from './behavior.mjs'
 import {probe} from './probe.mjs'
-import {measure,benchmark} from './benchmark.mjs'
+import {measure,benchmark,distribution,compareRounds} from './benchmark.mjs'
 
 const cli=fileURLToPath(new URL('../project-replay/scripts/replay.mjs',import.meta.url))
 const read=file=>fs.readFileSync(file,'utf8').replace(/^\uFEFF/,'')
@@ -98,7 +98,7 @@ function build([source,script,out,check,...options],previewFile) {
     console.log(key,actual.type,actual.phase,actual.result?.detail??'')
   }
   const audit=engine(out,'verify',...(check?[]:['--source-only']))
-  return review(out,records(out),previewFile || 'review.html',Boolean(previewFile),audit)
+  return review(out,{dest:previewFile,portable:Boolean(previewFile),audit})
 }
 
 async function preview(source,script,dest,check,...options) {
@@ -111,17 +111,31 @@ async function preview(source,script,dest,check,...options) {
   }
 }
 
-async function review(out,rows=records(out),dest='review.html',portable=false,audit=engine(out,'status','--read-only')) {
-  assert(rows.length,'暂无已保存轮次')
-  for(const row of rows)row.sizeHint=measure(row).hint
-  const data={title:read(path.join(out,'plan.md')).split('\n')[0].replace(/^#\s*/,''),rows,audit,portable}
-  if(installed()){
-    try{
-      data.route=await dependencyPlan(sourceFiles(path.join(out,'baseline')))
-      await locate(data.route,rows,key=>sourceFiles(path.join(out,'rounds',key,'src')))
-    }
-    catch(error){console.warn('跳过可选依赖规划：'+error.message)}
+async function analyze(out,rows,required=false){
+  if(!installed()&&!required)return {}
+  try{
+    const files=sourceFiles(path.join(out,'baseline'))
+    const route=await dependencyPlan(files)
+    await locate(route,rows,key=>sourceFiles(path.join(out,'rounds',key,'src')))
+    return {route,work:distribution(rows,route),baseline:storyId(Object.entries(files).sort(([a],[b])=>a<b?-1:a>b?1:0))}
+  }catch(error){
+    if(required)throw error
+    console.warn('跳过可选依赖规划：'+error.message)
+    return {}
   }
+}
+
+function newPage(dir,name){
+  validate(name)
+  assert(!name.includes('/')&&/\.html$/i.test(name)&&!fs.existsSync(path.join(dir,name)),'请指定新 HTML 文件名')
+}
+
+async function review(out,{rows=records(out),dest='review.html',portable=false,audit=engine(out,'status','--read-only'),analysis,comparison}={}) {
+  assert(rows.length,'暂无已保存轮次')
+  const {route,work}=analysis??await analyze(out,rows)
+  for(const [i,row] of rows.entries())row.sizeHint=measure(row,work?.rounds[i]).hint
+  const data={title:read(path.join(out,'plan.md')).split('\n')[0].replace(/^#\s*/,''),rows,audit,portable,route,comparison,
+    workload:work?.rounds.map(({key,introduced,updated,groups},i)=>({key,introduced,updated,groups:rows[i].sizeHint?groups:[]}))}
   const html=read(new URL('review.html',import.meta.url)).replace('/*DATA*/',()=>JSON.stringify(data).replaceAll('<','\\u003c'))
   const file=path.resolve(out,dest)
   fs.writeFileSync(file,html,{flag:dest==='review.html'?'w':'wx'})
@@ -153,31 +167,49 @@ else if(action==='probe'){
 else if(action==='session'){
   const [dir,config,dest]=args
   if(fs.existsSync(dest+'.html'))throw Error('审阅页已存在')
-  await review(dir,await session(dir,config,dest),path.resolve(dest+'.html'))
+  await review(dir,{rows:await session(dir,config,dest),dest:path.resolve(dest+'.html')})
 }
 else if(action==='audit'){
   const rows=records(args[0])
-  const {rounds,findings,split}=benchmark(rows)
+  const {rounds,findings,split}=benchmark(rows,(await analyze(args[0],rows)).work)
   console.log(JSON.stringify({rounds,findings,split},null,2))
 }
 else if(action==='bench'){
   assert(args.length,'请指定至少一个回放目录')
-  const reports=args.map(dir=>{
+  const reports=[]
+  for(const dir of args){
     const audit=engine(dir,'verify')
-    return {dir,verified:!audit.startsWith('验收未通过'),...benchmark(records(dir))}
-  })
+    const rows=records(dir)
+    reports.push({dir,verified:!audit.startsWith('验收未通过'),...benchmark(rows,(await analyze(dir,rows)).work)})
+  }
   console.log(JSON.stringify(reports,null,2))
+}
+else if(action==='compare'){
+  const [oldDir,dir,dest]=args
+  assert(oldDir&&dir,'compare 旧回放 新回放 [新页面.html]')
+  if(dest)newPage(dir,dest)
+  const versions=[]
+  for(const folder of [oldDir,dir]){
+    const rows=records(folder),audit=engine(folder,'verify')
+    assert(!audit.startsWith('验收未通过'),folder+' '+audit)
+    const analysis=await analyze(folder,rows,true)
+    const {rounds,checkedChanges,changes,peak,peakIntroduced,located}=benchmark(rows,analysis.work)
+    versions.push({analysis,rows,audit,summary:{rounds,checkedChanges,changes,peak,peakIntroduced,located}})
+  }
+  const [a,b]=versions
+  assert(a.analysis.baseline===b.analysis.baseline,'成品文件或内容不同，无法按同一基准比较')
+  const comparison={before:a.summary,after:b.summary,...compareRounds(a.analysis.work,b.analysis.work)}
+  assert(comparison.matched,'两份回放没有可按文件和限定名匹配的函数')
+  if(dest)await review(dir,{...b,dest,comparison})
+  else console.log(JSON.stringify(comparison,null,2))
 }
 else if(action==='build') await build(args)
 else if(action==='revise') revise(...args)
 else if(action==='preview') await preview(...args)
 else if(action==='review'){
   const [dir,name]=args
-  if(name!==undefined){
-    validate(name)
-    assert(!name.includes('/')&&/\.html$/i.test(name)&&!fs.existsSync(path.join(dir,name)),'请指定新 HTML 文件名')
-  }
-  await review(dir,records(dir),name)
+  if(name!==undefined)newPage(dir,name)
+  await review(dir,{dest:name})
 }
 else if(action==='verify') console.log(engine(args[0],'verify'))
 else if(action==='retest'){
@@ -187,4 +219,4 @@ else if(action==='retest'){
   if(result.error)throw result.error
   process.exitCode=result.status??1
 }
-else console.log('npm run demo\nnpm start -- plan 源码目录 [新路线.json]\nnpm start -- prepare 源码目录 prompt.txt "学习目标" [整数种子]\nnpm start -- generate prompt.txt 本地模型名 story.json\nnpm start -- preview 源码目录 story.json 新文件.html [可信测试驱动.cjs [--check-changes]]\nnpm start -- build 源码目录 story.json 新目录 [可信测试驱动.cjs [--check-changes]]\nnpm start -- turn 回放目录 user|assistant 输入文本 输出文件 [本地模型名]\nnpm start -- review 已有回放目录 [新文件名.html]\nnpm start -- verify 回放目录\nnpm start -- retest 回放目录 R01 测试程序 [参数...]\nnpm start -- bench 回放目录 [其他目录...]\nnpm start -- revise 原剧本.json revisions.json 新剧本.json\nnpm start -- audit 回放目录\nnpm start -- session 回放目录 角色配置.json 输出.json\nnpm start -- probe 源码目录 驱动.cjs 候选.json 结果.json\nnpm start -- stats DevGPT快照.json')
+else console.log('npm run demo\nnpm start -- plan 源码目录 [新路线.json]\nnpm start -- prepare 源码目录 prompt.txt "学习目标" [整数种子]\nnpm start -- generate prompt.txt 本地模型名 story.json\nnpm start -- preview 源码目录 story.json 新文件.html [可信测试驱动.cjs [--check-changes]]\nnpm start -- build 源码目录 story.json 新目录 [可信测试驱动.cjs [--check-changes]]\nnpm start -- turn 回放目录 user|assistant 输入文本 输出文件 [本地模型名]\nnpm start -- review 已有回放目录 [新文件名.html]\nnpm start -- verify 回放目录\nnpm start -- retest 回放目录 R01 测试程序 [参数...]\nnpm start -- compare 旧回放 新回放 [新文件名.html]\nnpm start -- bench 回放目录 [其他目录...]\nnpm start -- revise 原剧本.json revisions.json 新剧本.json\nnpm start -- audit 回放目录\nnpm start -- session 回放目录 角色配置.json 输出.json\nnpm start -- probe 源码目录 驱动.cjs 候选.json 结果.json\nnpm start -- stats DevGPT快照.json')
